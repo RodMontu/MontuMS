@@ -1,0 +1,4 @@
+aiosmtpd
+httpx
+keyring
+pytest

@@ -1,0 +1,11 @@
+# Runtime del paquete portable (Windows, macOS y Linux)
+pandas
+openpyxl
+xlrd
+python-dateutil
+python-dotenv
+playwright
+requests
+fastapi
+uvicorn
+keyring

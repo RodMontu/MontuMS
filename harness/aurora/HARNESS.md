@@ -1,4 +1,7 @@
 # HARNESS — Aurora
+
+> **⛔ RETIRADO 2026-11-15:** Aurora ya no es agente de documentación (descontinuada como bibliotecaria el 2026-08-25; el modelo `qwen3.6:27b` en Ollama :11434 no existe). La documentación técnica la mantiene Miaude (ver `docs/COMO_USAR_LA_BIBLIOTECA.md`). "Aurora" sobrevive solo como agente de consulta en LibreChat (Carlitos3.6). Este harness se conserva como historia.
+
 ## Agente de documentación técnica
 
 **Modelo:** qwen3.6:27b (local, Mac Studio, http://192.168.1.102:11434/v1)

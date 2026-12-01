@@ -1,8 +1,10 @@
-"""Clasificacion directa via API nativa de Ollama (sin bucle agentico de Claude Code).
+"""Clasificacion directa via API OpenAI de llama-server (Carlitos3.6, Mac Studio),
+sin bucle agentico de Claude Code. Migrado desde Ollama el 2026-11-15
+(ver docs/LLM_LOCALES_COMO_ACCEDER.md).
 
 Causa raiz del colgado de 9+ horas: invocar el modelo local a traves del bucle
 agentico de Claude Code (--model aurora sobre ANTHROPIC_BASE_URL->Ollama) no tiene
-timeout. Este modulo evita ese camino: llama directo a POST /api/chat de Ollama
+timeout. Este modulo evita ese camino: llama directo a POST /v1/chat/completions
 con requests.post(..., timeout=timeout), sin tool-calling y sin bucle agentico.
 La lectura de archivos y la escritura al catalogo las hace siempre el orquestador
 (Bash/Read + mcp_tools.registrar_cambio), nunca el modelo.
@@ -14,8 +16,8 @@ import time
 
 import requests
 
-OLLAMA_URL = "http://192.168.1.102:11434/api/chat"
-MODELO = "qwen3.6:35b-a3b"
+LLM_URL = "http://192.168.1.102:11504/v1/chat/completions"  # Carlitos3.6 (llama-server)
+MODELO = "carlitos3-6"
 
 SYSTEM_PROMPT = """Eres un clasificador de documentacion tecnica para MontuMS.
 Reglas:
@@ -42,8 +44,8 @@ def _extraer_json(texto: str) -> dict:
     return json.loads(match.group(0))
 
 
-def clasificar_seccion(texto: str, timeout: int = 60) -> dict:
-    """Pide a Ollama (API nativa, sin shim de tool-calling) un resumen + tags
+def clasificar_seccion(texto: str, timeout: int = 120) -> dict:
+    """Pide a llama-server (API OpenAI, sin tool-calling) un resumen + tags
     en JSON estricto para una seccion de texto.
 
     Devuelve {"resumen": str, "tags": [str, ...]} o {"error": str} -- nunca
@@ -56,29 +58,30 @@ def clasificar_seccion(texto: str, timeout: int = 60) -> dict:
             {"role": "user", "content": texto},
         ],
         "stream": False,
-        "format": "json",
+        "temperature": 0.2,
+        "response_format": {"type": "json_object"},
     }
 
     inicio = time.monotonic()
     try:
-        resp = requests.post(OLLAMA_URL, json=payload, timeout=timeout)
+        resp = requests.post(LLM_URL, json=payload, timeout=timeout)
         duracion = time.monotonic() - inicio
         print(f"[clasificar_seccion] llamada real: {duracion:.2f}s (timeout={timeout}s)")
         resp.raise_for_status()
     except requests.exceptions.Timeout:
         duracion = time.monotonic() - inicio
         print(f"[clasificar_seccion] TIMEOUT tras {duracion:.2f}s")
-        return {"error": f"timeout tras {timeout}s esperando a Ollama"}
+        return {"error": f"timeout tras {timeout}s esperando a llama-server"}
     except requests.exceptions.ConnectionError as e:
-        return {"error": f"error de conexion con Ollama: {e}"}
+        return {"error": f"error de conexion con llama-server (Carlitos3.6 cargado?): {e}"}
     except requests.exceptions.RequestException as e:
-        return {"error": f"error HTTP llamando a Ollama: {e}"}
+        return {"error": f"error HTTP llamando a llama-server: {e}"}
 
     try:
         cuerpo = resp.json()
-        contenido = cuerpo["message"]["content"]
+        contenido = cuerpo["choices"][0]["message"]["content"]
     except (ValueError, KeyError) as e:
-        return {"error": f"respuesta de Ollama con formato inesperado: {e}"}
+        return {"error": f"respuesta de llama-server con formato inesperado: {e}"}
 
     try:
         resultado = _extraer_json(contenido)

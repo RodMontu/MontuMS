@@ -24,6 +24,14 @@ def registrar_cambio(
     except sqlite3.Error as e:
         return {"error": f"no se pudo conectar a catalogo.db: {e}"}
     try:
+        # Convencion: archivo = ruta relativa a MontuMS/ (p. ej. docs/LOG_CAMBIOS_2026.md).
+        # Un nombre suelto crea filas huerfanas que limpiar_huerfanos borra al reindexar:
+        # si no existe tal cual y existe bajo docs/, se normaliza (guard 2026-10-22).
+        if "/" not in archivo:
+            tal_cual = conn.execute("SELECT 1 FROM documentos WHERE archivo = ? LIMIT 1", (archivo,)).fetchone()
+            bajo_docs = conn.execute("SELECT 1 FROM documentos WHERE archivo = ? LIMIT 1", ("docs/" + archivo,)).fetchone()
+            if not tal_cual and bajo_docs:
+                archivo = "docs/" + archivo
         conn.execute(
             """
             INSERT INTO documentos (archivo, seccion, resumen, tags, fecha_actualizacion, tipo)
@@ -37,7 +45,7 @@ def registrar_cambio(
             (archivo, seccion, resumen, tags, datetime.now(timezone.utc).isoformat(), tipo),
         )
         conn.commit()
-        return {"status": "ok"}
+        return {"status": "ok", "archivo": archivo}
     except sqlite3.Error as e:
         return {"error": f"error registrando cambio: {e}"}
     finally:

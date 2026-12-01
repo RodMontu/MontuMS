@@ -1,5 +1,8 @@
 # La Biblioteca — RAG + Skill en LibreChat (ia.montuschi.cl)
 
+> **⚠️ Actualizado 2026-11-15:** el bibliotecario responsable de La Biblioteca es **Miaude**; los agentes de LibreChat (Aurora incluida) son solo de consulta. Procedimiento vigente: `docs/COMO_USAR_LA_BIBLIOTECA.md`. Las menciones a Aurora como bibliotecaria en este archivo son históricas.
+
+
 **Fecha:** 2026-08-28 / 2026-08-29
 **Estado:** Conectado y verificado end-to-end.
 

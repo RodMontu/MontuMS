@@ -25,7 +25,7 @@
 - ccl y ccgemma NO pueden correr simultáneamente (un modelo local a la vez)
 
 ## Servicios activos en serverX
-- Ollama: Docker, puerto 11434, modelos: qwen2.5-coder:7b, gemma3n
+- Ollama: YA NO corre en serverX (contenedor retirado). Los LLM locales se sirven con llama-server en el Mac Studio (192.168.1.102:11504/11505); ver docs/LLM_LOCALES_COMO_ACCEDER.md
 - Portainer: Docker, puerto 9000
 - NoMachine: puerto 4000 (LAN only, NO expuesto a internet)
 - Pegas V2: Docker, puerto 8000

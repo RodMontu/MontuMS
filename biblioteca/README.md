@@ -1,5 +1,8 @@
 # La Biblioteca
 
+> **⚠️ Actualizado 2026-11-15:** el bibliotecario responsable de La Biblioteca es **Miaude**; los agentes de LibreChat (Aurora incluida) son solo de consulta. Procedimiento vigente: `docs/COMO_USAR_LA_BIBLIOTECA.md`. Las menciones a Aurora como bibliotecaria en este archivo son históricas.
+
+
 La Biblioteca es el catalogo central de toda la documentacion tecnica del
 ecosistema de Montu (OptiFierro, OP Risk, Aurora, Rabin, serverX, Mac Studio,
 MCP Core, credenciales, etc). Es como un indice de biblioteca: no guarda los

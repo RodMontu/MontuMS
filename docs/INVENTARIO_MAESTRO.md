@@ -49,7 +49,9 @@ en serveri3, antes de la migracion a Mac Studio + Hermes en serverX). Estan
 desactualizadas y pendientes de un refresco completo. Esta seccion documenta el
 estado real, verificado directamente, al 2026-07-19.
 
-### Mac Studio M2 Max — inferencia local (act. 2026-08-28)
+### Mac Studio M2 Max — inferencia local (act. 2026-11-15)
+
+**Referencia canónica de acceso:** `docs/LLM_LOCALES_COMO_ACCEDER.md` — regla única: llama-server en `http://192.168.1.102:<puerto>/v1` (API OpenAI). Ollama es legado; no usar en desarrollo nuevo.
 
 **NOTA:** esta seccion reemplaza la version anterior (2026-07-19, solo Ollama).
 El stack de inferencia local crecio de 1 modelo (Ollama) a 4 modelos servidos
@@ -61,10 +63,19 @@ completo que motivo este cambio.
 
 | Alias | Modelo | Puerto | LaunchAgent | Persistencia | Rol |
 |---|---|---|---|---|---|
-| Flash | qwen3-30b-a3b-instruct-Q4_K_M (MoE, ~3B activos) | 11500 | cl.montuschi.llama-server.plist | KeepAlive=true, RunAtLoad=true | Conversacional/RAG, driver principal |
+| Flash | qwen3-30b-a3b-instruct-Q4_K_M (MoE, ~3B activos) | 11500 | cl.montuschi.llama-server.plist | RunAtLoad=false, KeepAlive=false; manual vía Model Manager (desde 2026-11-15) | Conversacional/RAG, driver principal |
 | Pro | qwen3-coder-next-80b-a3b-Q4_K_M (MoE, ~3B activos, 80B total) | 11501 | cl.montuschi.llama-server-pro.plist | RunAtLoad=false, manual (kickstart) | Coding para tareas dificiles |
-| Lite | gpt-oss-20b-MXFP4 (MoE, ~3.6B activos) | 11502 | cl.montuschi.llama-server-gptoss.plist | KeepAlive=true, RunAtLoad=true, requiere --jinja | Conversacional alternativo/rapido |
-| coder-flash | Qwen3-Coder-30B-A3B-Instruct-Q4_K_M (MoE, ~3B activos) | 11503 | cl.montuschi.llama-server-coderflash.plist | KeepAlive=true, RunAtLoad=true | Coding driver diario (validado 2026-08-28) |
+| Lite | gpt-oss-20b-MXFP4 (MoE, ~3.6B activos) | 11502 | cl.montuschi.llama-server-gptoss.plist | RunAtLoad=false, KeepAlive=false; manual vía Model Manager (desde 2026-11-15); requiere --jinja | Conversacional alternativo/rapido |
+| coder-flash | Qwen3-Coder-30B-A3B-Instruct-Q4_K_M (MoE, ~3B activos) | 11503 | cl.montuschi.llama-server-coderflash.plist | RunAtLoad=false, KeepAlive=false; manual vía Model Manager (desde 2026-11-15) | Coding driver diario (validado 2026-08-28) |
+| Carlitos3.6 | qwen3.6-35b-a3b-Q4_K_M (alias llama-server `carlitos3-6`, ctx 65536) | 11504 | cl.montuschi.llama-server-carlitos36.plist | RunAtLoad=true, KeepAlive=true — arranca al iniciar el Mac | Conversacional general; usado por LibreChat (Mac-Carlitos36) y Dify |
+| Carlitos3.8 | qwen3.8-27b-Q4_K_M (alias `carlitos3-8`, ctx 65536) | 11505 | cl.montuschi.llama-server-carlitos38.plist | RunAtLoad=true, KeepAlive=true — arranca al iniciar el Mac; thinking OFF por defecto (`--chat-template-kwargs {"enable_thinking":false}`, activación: LLM_LOCALES_COMO_ACCEDER.md §4.1) | Conversacional general; usado por LibreChat (Mac-Carlitos38) y Dify |
+| VL | qwen3-vl-30b-a3b-instruct-UD-Q4_K_XL + mmproj (alias `qwen3-vl-30b-a3b`, ctx 32768, --jinja) | 11506 (antes 11504; movido 2026-10-09) | cl.montuschi.llama-server-vl.plist | RunAtLoad=false; manual vía Model Manager | Visión (imágenes) |
+
+**Model Manager (app propia, 2026-10-09):** `http://192.168.1.102:8091`, código en `/Users/montu/apps/model-manager/server.py`, LaunchAgent `cl.montuschi.model-manager`. Habilita/deshabilita los modelos anteriores con `launchctl bootstrap/kickstart/bootout`. Desde 2026-11-15 "cargado" = proceso con PID vivo (antes: `launchctl list` rc=0, que daba falso positivo tras reinicio). Su lista `MODELS` define puerto y `grupo_puerto` (exclusión mutua entre modelos que comparten puerto; hoy ninguno comparte). Si se cambia el puerto de un modelo hay que actualizar: plist, `server.py`, `/srv/librechat/librechat.yaml` y el endpoint en Dify. Puertos 11500–11506 ocupados; siguiente libre: 11507.
+
+**llama-schema-proxy (2026-11-30):** proxy propio para Nod en `127.0.0.1:11514` (→ Carlitos3.6 :11504) y `127.0.0.1:11515` (→ Carlitos3.8 :11505), LaunchAgents `cl.montuschi.llama-schema-proxy-36/38`, código `/Users/montu/apps/llama-schema-proxy/proxy.py`. Quita `maxLength` > 1000 de los esquemas de tools porque llama.cpp b10280 rechaza `char{1,2000}` anidado ("failed to parse grammar"). Los puertos 11514/11515 son loopback y no pertenecen a la serie de modelos. Detalle: `docs/NOD_N8N.md` §5.
+
+**Nod (agente personal de n8n, 2026-11-30):** app de escritorio en el Mac Studio (`/Applications/Nod.app`, datos `~/.nod-desktop/`), modelos vía el proxy anterior. Ver `docs/NOD_N8N.md`.
 
 Todos bindeados a la IP LAN 192.168.1.102 (no loopback) para que serverX y
 otros dispositivos de la LAN los alcancen directo sin tunel. Motor de
@@ -103,10 +114,7 @@ como pendientes de re-medicion, no confirmados como sanos ni como criticos.
 - **llama-server (llama.cpp):** motor usado por los 4 modelos de la tabla de
   arriba. API OpenAI-compatible + API nativa con timings. Via principal
   desde 2026-08.
-- **Ollama:** sigue instalado y corriendo (qwen3.6:35b-a3b, puerto 11434,
-  bind solo 127.0.0.1 -- no alcanzable desde LAN). Uso actual: Rabin/Risko
-  (Hermes Agent, serverX) via integracion nativa. PENDIENTE (backlog, no
-  tocado hoy): migrar Rabin/Risko a Flash y decomisionar Ollama.
+- **Ollama: DADO DE BAJA 2026-11-15.** Desinstalado del Mac Studio (brew uninstall + `~/.ollama` borrado, 28 GB; respaldo de Modelfiles y plists en `~/backups/ollama_retirado_20261115/`). Consumidores migrados a Carlitos3.6, incluido el Estudio de Video. Detalle: `LLM_LOCALES_COMO_ACCEDER.md` §7.
 - **Jan.app (Mac Studio, cliente de escritorio):** consume Flash y Ollama via
   providers propios (llama_server_local, ollama_local).
 - **Pi coding agent (Carlitos):** wrapper que consume llama-server via
@@ -119,6 +127,8 @@ como pendientes de re-medicion, no confirmados como sanos ni como criticos.
   directo a las URLs LAN de llama-server.
 
 #### Modos de operacion (reemplazan modo-normal / modo-carlitos, 2026-08-28)
+
+**⚠️ SUPERSEDIDO 2026-11-15:** la carga de modelos se gestiona desde el Model Manager (:8091); los scripts `modo-*` de ~/bin no conocen Carlitos3.6/3.8 ni VL. Se conserva como historia.
 
 RAM insuficiente para tener los 4 modelos arriba a la vez -- se definieron 3
 modos exclusivos, cada uno sube 2 y baja los otros 2. Scripts en ~/bin/,
@@ -147,6 +157,54 @@ corregidos en el ejercicio de benchmark, no aplica a produccion real) --
 conclusion: ningun modelo local exime de verificacion de cierre en tareas
 largas, independiente de cual se use. Detalle completo en LOG_CAMBIOS_2026.md,
 entrada 2026-08-28.
+
+### Estudio-Video (EV) — video local desde texto (act. 2026-11-15)
+- Ubicacion: `~/apps/estudio-video/` en el Mac Studio. Componentes: `phosphene/` (generador de video LTX sobre MLX, panel `src/mlx_ltx_panel.py`, salidas en `phosphene/src/mlx_outputs/`), `post-app/` (postproduccion: musica, locucion, subtitulos; log `post-app/logs/post-app.log`), `mcp/` (servidor MCP que opera el estudio desde Claude; log `mcp/logs/server.log`), `bin/ev-ffmpeg` (ffmpeg propio del estudio), `salidas/` (trabajos editados por proyecto).
+- Herramientas MCP principales: `video_generar` (prompt, segundos 3-12, calidad quick/standard, formato 16:9 o 9:16, semilla, imagen para imagen-a-video), `video_estado`, `receta_completa`, `proyecto_*`, `subtitulos_*`, `musica_generar`, `exportar`.
+- Calidades: quick = 640x448 (~1,5-2,5 min por 8 s, borrador con deformaciones en movimiento rapido); standard = 1280x704 (~8-9 min por 8-9 s). En 9:16 se invierten las dimensiones.
+- Riesgo conocido: caida por watchdog de GPU en el primer render tras ~10 min de inactividad; reintentar en caliente. Ver LOG_CAMBIOS 15-11-2026.
+- Leccion 1 (15-11-2026): una semilla probada en quick NO reproduce la misma escena en standard (otra resolucion = otro resultado). Iterar coreografia en quick sirve para afinar el prompt, no para fijar la toma.
+- Retoque de video real (desde 17-11-2026): `~/apps/estudio-video/retoque/` (venv propio `.venv`, Python 3.14 de Homebrew, opencv + pyobjc Vision). `segmentar.py` recorta personas cuadro a cuadro con Apple Vision (VNGeneratePersonSegmentationRequest, calidad accurate; ~0,06 s por cuadro 1080p). `componer.py` pone a la persona sobre un fondo desenfocado, suaviza la piel (deteccion YCrCb + filtro bilateral), ajusta luz y color e integra el borde. No usa GPU de Phosphene. No cambia ropa ni identidad.
+- Leccion 2 (15-11-2026): acciones compuestas en una sola toma ("sale y vuelve a entrar") producen clones del personaje. Metodo que funciono: tomas simples de una accion cada una, encadenadas por imagen-a-video (cada toma parte del ultimo cuadro de la anterior), reforzando en el prompt "he is the only person in the scene"; espejar (hflip) una toma para obtener la accion simetrica; montaje final con `bin/ev-ffmpeg`. Ejemplo: `salidas/indecision/` (video ETM2026 "Indecision").
+
+### Pistólogo — separación de pistas (Mac Studio, :8600) (act. 2026-11-28)
+
+App propia para quitar un instrumento (por defecto el bajo) de temas subidos o descargados de YouTube (video o playlist) y generar el MP3 "(sin bajo)" para practicar. Estado: operativo, **nativo en el Mac Studio** (no en Docker; el diseño original preveía un contenedor en serverX, que no existe).
+
+| Ítem | Valor |
+|---|---|
+| URL | `http://192.168.1.102:8600/` (solo LAN) |
+| Código | `/Users/montu/pistologo/app/main.py` (FastAPI) + `app/static/`; salidas en `app/outputs/` |
+| Servicio | LaunchAgent `cl.montuschi.pistologo` (uvicorn 0.0.0.0:8600, RunAtLoad + KeepAlive); log `~/pistologo/pistologo.log` |
+| Entorno | `~/pistologo/venv` (Python 3.14.7), demucs 4.0.1 (modelo `htdemucs`), torch 2.13, ffmpeg de Homebrew |
+| YouTube | yt-dlp 2026.11.23 + yt-dlp-ejs 0.8.0; runtime JS = node (`/opt/homebrew/bin/node`) vía `js_runtimes` en los `ydl_opts` |
+| Endpoints | `/playlist-info?url=`, `POST /process-playlist` (`items`, `model`, `remove_stem`), `/playlist-status/<job_id>`, `/download/<archivo>` |
+
+**Mantención:** si vuelve `HTTP Error 403` o `No supported JavaScript runtime`, actualizar primero: `~/pistologo/venv/bin/pip install -U "yt-dlp[default]"` y reiniciar con `launchctl kickstart -k gui/$(id -u)/cl.montuschi.pistologo`.
+
+### Pistólogo — separación de pistas (Mac Studio, :8600) (act. 2026-11-28)
+
+App propia para quitar un instrumento (por defecto el bajo) de temas subidos o descargados de YouTube (video o playlist) y generar el MP3 "(sin bajo)" para practicar. Estado: operativo, **nativo en el Mac Studio** (no en Docker; el diseño original preveía un contenedor en serverX, que no existe).
+
+| Ítem | Valor |
+|---|---|
+| URL | `http://192.168.1.102:8600/` (solo LAN) |
+| Código | `/Users/montu/pistologo/app/main.py` (FastAPI) + `app/static/`; salidas en `app/outputs/` |
+| Servicio | LaunchAgent `cl.montuschi.pistologo` (uvicorn 0.0.0.0:8600, RunAtLoad + KeepAlive); log `~/pistologo/pistologo.log` |
+| Entorno | `~/pistologo/venv` (Python 3.14.7), demucs 4.0.1 (modelo `htdemucs`), torch 2.13, ffmpeg de Homebrew |
+| YouTube | yt-dlp 2026.11.23 + yt-dlp-ejs 0.8.0; runtime JS = node (`/opt/homebrew/bin/node`) vía `js_runtimes` en los `ydl_opts` |
+| Endpoints | `/playlist-info?url=`, `POST /process-playlist` (`items`, `model`, `remove_stem`), `/playlist-status/<job_id>`, `/download/<archivo>` |
+
+**Mantención:** si vuelve `HTTP Error 403` o `No supported JavaScript runtime`, actualizar primero: `~/pistologo/venv/bin/pip install -U "yt-dlp[default]"` y reiniciar con `launchctl kickstart -k gui/$(id -u)/cl.montuschi.pistologo`.
+
+### Grabación multicámara (OBS) — Mac Studio (act. 2026-11-26)
+
+- **OBS Studio 33.0.3** (Homebrew cask) con **obs-websocket** en :4455 (autenticado; escucha en todas las interfaces, pendiente restringir a localhost).
+- **obs-mcp 0.2.0** (`~/.local/bin/obs-mcp`, uv, Python 3.12, **pin `mcp<2` obligatorio**) registrado como `obs` en Claude Desktop; helper stdio `~/.local/bin/obscall`.
+- Perfil: 3840×2160@60, modo Simple, `apple_h264` HW, 4 pistas de audio, salida `~/Movies/EstudioBajo`.
+- Escena "Estudio Bajo": iPhone 12 Pro Max por cable + webcam USB (UVC, máx. 1080p30) en grilla; Scarlett 2i2 (pista 2), mic Trust GXT 232 (pista 3), audio de GarageBand (pista 4).
+- Webcam USB debe quedar conectada: sin cámara física, Continuity Camera inalámbrica no aparece en Mac Studio (bug Tahoe).
+- Documento del proyecto: `docs/GRABACION_MULTICAMARA_OBS.md`.
 
 ### Agentes Hermes (Rabin, Risko) — estado verificado 2026-07-19
 
@@ -279,13 +337,25 @@ Internet → Cloudflare → serveri3 → (servicios locales en i3) + (derivació
 
 > Nota: `OptiFierro V1` (contenedores `optifierro_app` y `optifierro_db`) ha sido deprecado y eliminado de la infraestructura Docker.
 
+### eta-tracking — Reportes SIGAD y seguimiento de contenedores (Agencia de Aduanas Gastón Pizarro) (act. 2026-10-22)
+
+- **Qué es:** sistema de Montuschi Consultores para la Agencia de Aduanas de Pecas: 3 reportes automáticos extraídos de SIGAD con Playwright (Tracking ETA, ParaFM, Operaciones x Estado), cascada de scrapers de navieras (PIL, Yang Ming, Evergreen, ONE, COSCO) más manifiesto de Aduana, y web FastAPI en `https://eta.montuschi.cl`.
+- **Contenedor:** `eta-tracking` (imagen `eta-tracking-eta-tracking`, base `mcr.microsoft.com/playwright/python:v1.62.0-noble`), puerto `127.0.0.1:8701→8701` (solo loopback), `restart: unless-stopped`, **`init: true`** desde 2026-10-22 (tini como PID 1; evita zombis de Chromium).
+- **Compose:** `/srv/eta-tracking/docker-compose.yml`. Cambios de compose: `cd /srv/eta-tracking && docker compose up -d`. El código está montado completo: basta `docker restart eta-tracking` para recargar `app.py`.
+- **Montajes:** `/srv/eta-tracking` (código y estado, rw), `/srv/eta-tracking/.env` (solo lectura, credenciales), `/srv/mail-service` (token OAuth Gmail, rw).
+- **Timers systemd (host):** Lun–Vie 06:05, 11:05, 13:05, 15:05 y 17:05 (America/Santiago): `sigad-extraccion-diaria` (Tracking ETA, `run_sigad.py`), `sigad-operaciones-estado` (`run_operaciones.py`), `sigad-parafm` (`run_parafm.py`), todos con `docker exec eta-tracking python3 ...`. `eta-tracking.service` (uvicorn directo) deshabilitado.
+- **SIGAD:** una sola sesión por usuario; candado `/srv/eta-tracking/.sigad_session.lock` (se libera entre reintentos); login con Firefox, scrapers con Chromium. Usuario actual desde el 2026-10-23 15:09: cuenta personal de Gastón (`gpk`), cambio transitorio; riesgo: si Gastón entra a SIGAD con ese usuario durante una corrida, uno de los dos queda fuera. Credenciales de la prueba en la bóveda `/home/x/.vault/sigad-gaston/`. Se pidió un usuario exclusivo para el robot.
+- **Correo (2026-10-22):** Gmail API OAuth2 desde `rodrigo@montuschi.cl` (`mail_gmail.py`). Migración pendiente a SMTP autenticado `descargasigad@agenciapizarro.cl` (`mail.agenciapizarro.cl`, 587/465; variables `SMTP_*` ya en `.env`, sin uso). Destinatarios: ParaFM y Operaciones: a.rivera@ (Pecas) y gpizarro@ (Gastón) en Para, Montu en Cc; Tracking: a.rivera@ y v.abrigo@ en Para, Montu en Cc; avisos de falla: Montu.
+- **Contrato de salida:** la automatización Cartera SAC (PC de Gastón) identifica los reportes por remitente y asunto; no cambiar remitente, asuntos ni adjuntos sin avisar.
+- **Documentación:** `/home/x/ETA_APP_ESTADO.md` (contenerización 2026-09-13; fuera de `docs/`), `/srv/eta-tracking/LEEME_PECAS.md`, `docs/pecas/CAMBIOS_PECAS.md`, `docs/pecas/bitacora_pecas.md` y la entrada 2026-10-22 de `LOG_CAMBIOS_2026.md`.
+
 ---
 
 ## 2.3 Gestión Docker — Portainer Multi-Host (act. 2026-04-04)
 
 ### Portainer (serverX — host local)
 - **UI:** http://**192.168.1.111**:9000
-- **Usuario admin:** `admin` / `Montu7689!Admin`
+- **Usuario admin:** `admin` — la credencial vive en la bóveda (`/home/x/.vault/portainer/`); no se documenta en este archivo.
 - **Versión:** Community Edition 2.33.5 LTS
 - **Environment local "serverX":** registrado vía socket `/var/run/docker.sock`
 
@@ -354,6 +424,7 @@ Persistencia desacoplada de contenedores.
 | Pegas V2      | pegas_v2      | `0.0.0.0:8000→8000`   |
 | Visual-Voice  | visual-voice  | `0.0.0.0:8502→8000`   |
 | Portainer     | portainer     | `0.0.0.0:9000→9000`   |
+| n8n           | n8n (+ n8n-postgres interno) | `192.168.1.111:5678→5678` (LAN only, act. 2026-11-30) |
 
 > Nota: Los servicios de OptiFierro V1 (App, DB, Adminer) en puertos `8000`, `8501`, `5433` y `8085` están deprecados.
 
@@ -429,17 +500,23 @@ flowchart LR
   end
 ```
 
-### 2.7.5 n8n — `n8n_default`
+### 2.7.5 n8n — `n8n_default` (reinstalado 2026-11-30)
+
+Stack en `/home/x/apps/n8n` (compose.yml + .env). Detalle y operación: `docs/NOD_N8N.md` §3.
 
 ```mermaid
 flowchart LR
   subgraph X[serverX 192.168.1.111]
     subgraph N8NNET[n8n_default]
-      N8N[n8n
-:5678]
-      V[(n8n_data
-volume)]
+      N8N[n8n 2.49.8
+:5678 LAN]
+      PG[(n8n-postgres
+postgres:16-alpine)]
+      V[(./data + ./db + ./files
+bind mounts)]
+      N8N --> PG
       N8N --- V
+      PG --- V
     end
   end
 ```
@@ -554,6 +631,21 @@ volume)]
   nc -zv 127.0.0.1 3389 (forward) exitosos; conexión real por Windows App
   confirmada por el usuario.
 
+### Acceso SSH — canal operativo de Claude (act. 2026-11-30)
+- OpenSSH Server activo en la VM (puerto 22). Forward en serverX: socat (root)
+  `TCP-LISTEN:2222,fork,reuseaddr TCP:192.168.122.210:22` (persistencia no verificada).
+- Desde el Mac Studio: alias `VM-OF` en ~/.ssh/config (192.168.1.111:2222, user montu,
+  key ~/.ssh/id_vm_windows, IdentitiesOnly yes). Entra sin contraseña.
+- Shell por defecto de OpenSSH = cmd.exe → rompe `|` y comillas. Estándar:
+  `B=$(iconv -f UTF-8 -t UTF-16LE script.ps1 | base64); ssh VM-OF "powershell -NoProfile -EncodedCommand $B"`
+- Copiar carpetas a la Mac: `ssh VM-OF "tar -cf - -C C:\ruta carpeta" > snap.tar` (tar.exe de Windows).
+  Binario suelto: `ssh VM-OF "type \"C:\ruta\archivo\"" > archivo`.
+- Claude opera la VM con Desktop Commander del Mac → ssh VM-OF. El Desktop Commander del
+  Claude Desktop de la VM está sano, pero solo sirve a chats abiertos dentro de la VM.
+- Sin qemu-guest-agent: la IP se obtiene con `virsh domifaddr windows11 --source lease`.
+- Archivos de trabajo Agencia Pizarro: C:\pruebas\pbix\ (KPI SAC.pbip + .SemanticModel/.Report,
+  KPI SAC.pbix, KPI Comercial.pbix, Archivos KPI SAC\, Archivos KPI Comercial\).
+
 ### Automatización toggle encendido/apagado (MacBook)
 - App: /Applications/Windows 11.app (Automator, workflow sin cambios)
 - Script: /Users/montu/vm-windows11.sh
@@ -563,10 +655,14 @@ volume)]
   (dependía de sudoers.d perdido en falla de SSD; grupo libvirt es
   permanente y no requiere ese fix)
 
-### Software instalado en VM
-- Pendiente: Microsoft Office
-- Pendiente: Power BI Desktop
-- Pendiente: Activación licencia Windows 11 (backlog, no bloqueante)
+### Software instalado en VM (act. 2026-11-30)
+- Microsoft Office 365 (instalado nov-2026)
+- Power BI Desktop (en uso; proyectos .pbip con TMDL/PBIR)
+- Claude Desktop MSIX 6.28899.6 — logs en %LOCALAPPDATA%\Claude\logs\; la entrada npx
+  `desktop-commander` del config no se carga; corre la extensión "Desktop Commander" (Node incluido)
+- Node v26.8.1 / npm 11.19.0; PowerShell 5.1; Python NO instalado (solo stub de WindowsApps)
+- Red: tarjeta e1000e
+- Pendiente: activación licencia Windows 11 (no bloqueante)
 
 ### Backlog abierto — Passthrough GPU P104-100 → VM windows11
 - Ver sección BACKLOG-VM-WIN-GPU al final de este documento
@@ -833,6 +929,15 @@ Aclara explícitamente que estos corren en TO, NO en serverX.
 - **Skill activa:** Miaude_sin_Montu — autonomía operacional CCa + Codex + Gemini CLI sin intervención de Montu
 - **Herramienta nueva:** claude_usage.py — monitor de cuota Claude.ai via Playwright (en ~/Documents/claude_usage.py, login manual pendiente para activar headless)
 
+## 10.1 Estado vigente SPP (act. 2026-11-27)
+- **Producción:** rama `cajita-viaje-deploy` en 50145b5 (27-11 12:26). Fase 1 cerrada; informe a Gustavo Godoy (Google Doc 1tCNPGU9_4yZjiWpIuoQq0I3VjNDSQ9yRQfNJW0VEMts).
+- **Login obligatorio:** sesión 8 h, corte 06:30. Llamadas internas (scheduler) con `X-Internal-Token` = `INTERNAL_API_TOKEN` en `optifierro/backend/.env` y `scrap-geovictoria/.env` (no imprimir).
+- **Tablas nuevas SQLite:** `aprendizaje_duracion`, `aprendizaje_ruta` (aprendizaje desde correcciones del jefe de planta).
+- **Flags (.env, requieren --force-recreate):** `CAJITA_CRITERIO`, `CONTINUIDAD_DIA_NOCHE_ACTIVA`, `RUTA_APRENDIDA_ACTIVA`, `RUTEO_GEOMETRIA_ACTIVO=False`, `SESION_HORAS`, `SESION_CORTE_HORA`.
+- **Endpoints nuevos:** `GET /api/sync/estado-fuentes`, `GET /api/programacion/aprendizaje-duracion`, `GET /api/programacion/ruta-opciones`, `GET /api/programacion/rutas-aprendidas`, `POST /api/programacion/ruta-jefe`.
+- **Máquinas en catálogo:** Calama 9, Cerrillos 15 (incl. Curvadora 2 802, Dobladora Manual 3 803, VRP 2 Schnell 804 sin configurar, COIL 14 805), Coronel 9.
+- **Cubigest:** solo lectura, vía conector del backend o `~/spp-work/herramientas/cubigest_ro.sh`. Graphify vigente: 50145b5 (3066 nodos).
+
 # 11. Matriz de Puertos en TO
 - Frontend Principal: `0.0.0.0:3001->80`
 - Backend OptiFierro: `0.0.0.0:8001->8000`
@@ -1023,7 +1128,7 @@ Servidor MCP dedicado para el catálogo documental de MontuMS.
 | **Risko** | @Risko_OP_bot | hermes-risko (Docker) | /home/i3/.risko/ | @Risko_OP_bot | — | Asistente ejecutivo OP Risk |
 | **Espinita** | @Espinita1010_bot | hermes-espinita (Docker) | /home/i3/espinita/data/ | @Espinita1010_bot | ✅ (número prepago edificio) | Conserje virtual Edificio Los Espinos |
 | **Carlitos** | TBD | serverX (pendiente) | TBD | TBD | — | Coordinador Metodología Sinérgica |
-| **Aurora** | aurora / Aurora | Mac Studio (CLI, sub-agente Claude Code) | /Users/montu/.claude/agents/aurora.md | — | — | Documentadora técnica (agente CLI) |
+| **Aurora** | Aurora (LibreChat) | serverX (LibreChat) | agente LibreChat, modelo carlitos3-6 | — | — | Consulta de La Biblioteca (solo lectura). Retirada como documentadora; el bibliotecario es Miaude (2026-11-15) |
 
 > **Nota arquitectónica:** Containers Docker sin `user:` override para compatibilidad con hermes-agent init script (chown targeted a UID 10000). Edición de config vía docker exec o scripts Python sobre bind mount.
 
@@ -1325,7 +1430,7 @@ El modelo decide qué hacer. El Harness decide qué puede ver, qué herramientas
 | Espinita | serveri3 (192.168.1.211) | Hermes Agent (Docker) | Gemini 2.5 Flash | Conserje IA Edificio Los Espinos | ✅ online |
 | Risko | serveri3 (192.168.1.211) | Hermes Agent (Docker) | Gemini 2.5 Flash | Asistente OP Risk, prevención de riesgos | ✅ online |
 | Carlitos | serverX (192.168.1.111) | ollama_local (Hermes Hub) | qwen2.5-coder:7b | Coordinador MS, orquestación técnica serverX | ✅ online |
-| Aurora | Mac Studio + serverX | Claude Code (sub-agente) | qwen3.6:27b | Documentación técnica (LOG_CAMBIOS, INVENTARIO_MAESTRO) | operativo |
+| Aurora | serverX (LibreChat) | Agente LibreChat | carlitos3-6 (llama-server :11504) | Consulta de La Biblioteca (solo lectura); documentación técnica a cargo de Miaude desde 2026-11-15 | operativo (solo consulta) |
 
 ---
 

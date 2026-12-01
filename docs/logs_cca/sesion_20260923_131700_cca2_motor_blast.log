@@ -1,0 +1,22 @@
+# Sesion CCa-2 (Miaude/Coordinadora) - 2026-09-23 (~13:17)
+
+**Tarea:** Estado B16/B26/B44 y blast radius Graphify (solo lectura)
+**Lanzado por:** Miaude (ventana Coordinadora) con `nohup claude --model sonnet -p` desde el Mac Studio; accesos a TO por SSH (alias `TO`).
+**Nota de fidelidad:** el encargo exigia que la salida por stdout fuera solo un RESUMEN; el detalle completo (evidencia, consultas, arnes) esta en el informe citado en la bitacora (`docs/agentes/`). Este archivo conserva la salida capturada, no un transcript completo de terminal.
+**Bitacora:** `bitacora_accesos_torres_ocaranza.md`, entrada 2026-09-23.
+
+## Salida capturada
+```
+RESUMEN
+
+- **B26** ("Producción por Máquina"): rename de menú, filtros, ton/hora por quintil y cambio peso→largo HECHOS. Título interno del componente sigue diciendo "Tiempos por Máquina" (inconsistente). Frase de "intervalo de confianza XX%" FALTA y contradice el copy actual, que dice explícitamente "sin intervalo estadístico riguroso". "Rutas posibles" es solo aproximación histórica, no ruteo real (`resolver_ruta()` no se usa). Los 2 bugs diagnosticados (sin indicador "fuera de rango"; mezcla de método validado con deltas crudos sin validar) siguen sin arreglo.
+- **B16** (minutos-hombre): NUNCA desarrollado. Existe resolución de ventana horaria (±15min, 3 niveles de prioridad) y salto de colación en el *cursor* de asignación (`_saltar_break`), pero `minutos_turno` (motor_v2.py:772) es una variable calculada y nunca usada, y no descuenta colación. No hay ningún agregado de capacidad para alimentar B43.
+- **B44**: FALTA completo en ambos lados — ni el campo "Ajustar duración" en el modal (a) ni el campo de capacidad real en Producción por Máquina (b) existen, ni hay persistencia. Origen de la duración: `estimar_duracion_min()` en motor_v2.py.
+- **Matriz de paralelismo** (compacta): B26 = archivos propios, paralelo con todo. HEBRAS-01 = solo motor_v2.py, paralelo con B26; con B16 solo si se evita la misma función. B16↔B44 y B16↔B35 comparten motor_v2.py/programacion.py → **serializar, B16 primero**. B35 no existe en absoluto (0 resultados de `turno_resuelto` en todo el repo).
+
+Informe completo: `/Users/montu/MontuMS/docs/agentes/CCa2_motor_blast_20260923.md`
+
+```
+
+## Cierre
+Ver informe y entrada de bitacora 2026-09-23.

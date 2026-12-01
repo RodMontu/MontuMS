@@ -1,0 +1,30 @@
+SESION: wireo_motor_optisteel_b1
+FECHA: 2026-09-13 ~15:20 (hora Chile)
+EJECUTOR: CCa (bajo supervision de Miaude, autorizado por Montu)
+AUTORIZADO POR: Montu, instruccion directa en chat.
+
+MOTIVO: wirear la funcion nueva _obtener_pids_pendientes_optisteel al
+endpoint POST /api/programacion/generar de OptiFierro. Cierra B1 —
+el motor ahora usa la programacion real de OptiSteel (cuadro_programacion_
+optisteel) como fuente de trabajo del dia, en vez del heuristico viejo
+de ventana de fechas de Cubigest.
+
+ACCIONES:
+- backend/routers/programacion.py: reemplazo de llamada
+  _obtener_pids_pendientes -> _obtener_pids_pendientes_optisteel con
+  fallback explicito (sin datos = {"tareas":[],"sin_datos":true},
+  sin fallback a la funcion vieja, por decision de Montu).
+- Rebuild --no-cache optifierro-backend + up -d.
+- py_compile OK, endpoint probado con datos reales:
+  * Cerrillos 2026-09-16: 560 etiquetas / 23 grupos / 68.229,1 kg
+    desde cuadro OptiSteel (etiquetas_asignadas=0 esperado: fecha futura,
+    sin asistencia disponible via GeoVictoria).
+  * Coronel 2026-09-14: {sin_datos:true, tareas:[]} (esperado: Coronel
+    sin programacion en cuadro OptiSteel).
+  * compromisos-semanales: 200 OK con datos reales (funcion vieja intacta).
+- Graphify regenerado: 839 nodos, 1367 edges, 54 comunidades (AR-008).
+- Sin git commit ni git push todavia (Miaude hace el commit a continuacion).
+
+ARCHIVOS TOCADOS (solo este): backend/routers/programacion.py
+NO TOCADOS: _obtener_pids_pendientes (funcion vieja), motor_v2.py,
+compromisos_semanales.py, cualquier otro router.

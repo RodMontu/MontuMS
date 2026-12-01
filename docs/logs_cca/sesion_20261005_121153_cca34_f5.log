@@ -1,0 +1,11 @@
+Working tree is clean. Task complete, within the ~45 min target.
+
+**Summary — CCa-34 / F5 (rama `ola1-f5`, worktree `optifierro_f5`):**
+
+- Confirmed via live read-only scrape that Cubigest's `CuadroProgramacionPr.aspx` HTML *does* carry the "Fierro Preparado"/"Fierro Punta largo Comercial" summary tables (`Gr_ResumenSem`/`Gr_ResumenSemFE`), and that their values match Montu's reference exactly (64.891 kg / 72.720 kg totals).
+- Found and worked around an undocumented quirk: that summary block aggregates by weekday name across the *whole* queried date range, so each sync call must request exactly one Monday–Saturday week.
+- Built `backend/cuadro_resumen.py` (new module) + a new `cuadro_resumen_semanal` table, wired into `main.py`'s existing sync job with one new line, and rewired `obtener_proyeccion_semanal` to source delgado/grueso/total from that table (Largo Comercial excluded, kept separately for future use).
+- Replaced VistaSemanal's "Fuera de ventana" panel with a discreet one-line note, same data, same fail-silent behavior.
+- 7 new tests pass; all 48 existing relevant tests still pass; `tsc --noEmit` clean before/after.
+- 4 local commits on `ola1-f5`, nothing pushed, no containers touched.
+- Report: `/Users/montu/MontuMS/docs/agentes/CCa34_f5_vista_semanal_cuadro_20261005.md`, including open decisions flagged for Montu/Miaude (notably: syncing 3 weeks instead of 1 adds Cubigest load every 30 min — not load-tested against the real ERP).

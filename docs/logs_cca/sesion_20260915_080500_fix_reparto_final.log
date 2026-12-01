@@ -1,0 +1,94 @@
+SESION CCa — Ajuste final auto-reparto (mitad fantasma post-tope de jornada)
+Fecha: 2026-09-15 08:05:00
+Proyecto: Optifierro-V2 (TO, /c/Users/OptiFierro/Desktop/optifierro/backend/motor_v2.py)
+Tipo: Implementacion Tier 2, autorizada por Montu — tercer ajuste sobre el
+      mismo bloque de auto-reparto ya corregido por FIX1 (solape operador,
+      AR-009) y FIX2 (tope de jornada, FP-012), aun no subido a TO al
+      iniciar esta sesion.
+
+CONTEXTO
+FIX1 y FIX2 ya estaban aplicados y verificados en /tmp/fix_reparto/motor_v2.py
+pero sin subir a TO. FIX2 corta la duracion de una mitad del reparto al tope
+de jornada (hora_fin del turno); si el cursor de la maquina sugerida ya
+estaba mas alla de hora_fin (caso real Aaron Antillanca, EURA 20_1 -> PRIMA
+3D, sucursal 10, noche 2026-09-14/15), la mitad quedaba con duracion ~0 min
+pero igual se agregaba a reparto_info como fila fantasma (maquina, horario y
+kgs=0 sin trabajo real).
+
+CAMBIO DE CODIGO (bloque de auto-reparto, motor_v2.py ~L1014-1200, unico
+bloque tocado):
+1. Dentro del for de las 2 mitades: si tras el tope de jornada _dur_r queda
+   por debajo de UMBRAL_DUR_MIN_REPARTO (1.0 min), se hace `continue` antes
+   de asignar operador y sin agregar la mitad a reparto_info/fines_reparto
+   ni tocar cursor_maquinas/ultimo_diametro/intervalos_operador de esa
+   maquina.
+2. Post-loop, 3 casos segun cuantas mitades sobrevivieron:
+   - 0 (caso extremo, ambas en 0 min): se trata igual que "no cabe en el
+     turno" -> bolsa_sin_asignar, no se crea tarea.
+   - 1 (una mitad fantasma excluida): ya no es reparto — se arma la tarea
+     como asignacion normal a esa unica maquina (id_maquina, nombre_maquina,
+     kilos, duracion_min y hebras tomados de esa mitad sobreviviente en vez
+     de los valores agregados originales), "reparto": None.
+   - 2 (caso normal, sin cambios de comportamiento): igual que antes.
+
+VERIFICACION
+- py_compile / ast.parse: OK.
+- harness_verificacion.py (mismo harness de la sesion FIX1/FIX2, ajustado
+  solo el rango de lineas extraido del bloque para que siga al dia con el
+  archivo — import motor_v2 real de /app no disponible en Mac Studio sin
+  docker, fallback a las funciones auxiliares del propio motor_v2.py local,
+  sin modificar su comportamiento):
+  - Escenario 1 (caso real Aaron Antillanca, tope de jornada con cursor ya
+    pasado de hora_fin): motor FIXED ahora entrega 1 sola fila (EURA 20_1,
+    26min, 500kg) — la fila fantasma PRIMA 3D (que aparecia con fecha_fin >
+    hora_fin y 0 min reales) ya NO aparece. CONFIRMADO.
+  - Escenario 1b (cap parcial, mitad con trabajo real >0 min): sigue
+    mostrando ambas filas, sin cambios — PRIMA 3D 45min/252.8kg dentro de
+    jornada. Correcto: solo se excluyen mitades verdaderamente vacias.
+  - Escenario 2 (solape operador, FIX1): sin cambios, sigue OK.
+- Prueba adicional (fuera del harness, bloque completo incl. tareas.append):
+  * Caso 1 mitad sobreviviente: 1 tarea generada, reparto=None,
+    id_maquina/nombre_maquina/kilos/duracion_min = los de la mitad real
+    (EURA 20_1, 500kg, 26min). Sin excepciones.
+  * Caso 0 mitades sobrevivientes (ambas maquinas ya ocupadas mas alla de
+    hora_fin): 0 tareas, 1 registro en bolsa_sin_asignar con motivo
+    turno_lleno. Sin excepciones.
+
+DIFF FINAL vs TO (motor_v2.py previo en TO, identico a motor_v2_original.py
+de la sesion FIX1/FIX2 — nada se habia subido todavia):
+  98 insertions(+), 8 deletions(-), 4 hunks, todos dentro de
+  L1022-L1200 (bloque de auto-reparto). Ver diff completo en
+  /tmp/resultado_fix_reparto_final.md.
+
+DEPLOY A TO
+- Backup del archivo previo: backend/motor_v2.py.bak_pre_fix_reparto_final_20260915
+  (en TO, mismo directorio).
+- Subida: scp directo (no docker cp; el backend en TO no corre en contenedor
+  para este archivo segun convencion de deploy previa) a
+  C:/Users/OptiFierro/Desktop/optifierro/backend/motor_v2.py.
+- Confirmado archivo en TO identico byte a byte al verificado localmente.
+- NO se hizo git commit ni push (instruccion explicita: Miaude revisa el
+  diff y comitea despues).
+- NO se corrio `docker compose build/up` — no fue parte de esta tarea;
+  pendiente que Miaude decida cuando reconstruir el contenedor del backend
+  con el archivo ya actualizado en disco.
+
+GRAPHIFY (AR-008)
+- Working tree de ~/graphify-workspace/optifierro/ (mirror local, clon de
+  RodMontu/Optifierro-V2, HEAD a9c4809) estaba en sync con el motor_v2.py
+  previo de TO (diferia solo en CRLF/LF, contenido identico).
+- Se sincronizo el motor_v2.py final (con el ajuste de mitad fantasma) al
+  mirror y se corrio `graphify update .`.
+- Resultado: 904 nodos, 1432 aristas, 66 comunidades. `built_at_commit`
+  sigue marcando a9c4809 (el cambio vive en working tree, no en un commit
+  nuevo) — igual que el precedente de la sesion B28/B27 del 14-09: grafo
+  vigente en contenido, con commit-tag pendiente de actualizar hasta que
+  Miaude comitee y pushee este fix.
+
+PENDIENTE / SIGUIENTE PASO
+- Miaude revisa diff (ver /tmp/resultado_fix_reparto_final.md) y decide
+  commit + push del working tree del mirror (o re-genera el diff desde el
+  motor_v2.py real de TO al comitear).
+- Decidir si/cuando reconstruir el contenedor Docker del backend en TO con
+  el archivo ya actualizado (protocolo sagrado: docker compose build
+  --no-cache && docker compose up -d — no se ejecuto en esta sesion).

@@ -1,0 +1,85 @@
+SESION: verificación FIX1 (solape operador AR-009) + FIX2 (tope jornada FP-012)
+FECHA/HORA: 2026-09-14 23:30 - 23:45 (local Mac Studio)
+CONTEXTO: continuación de /tmp/resultado_investigacion_solapes_jornada.md.
+NO se modificó motor_v2.py real en TO ni en el contenedor. NO git commit/push.
+
+QUÉ SE HIZO
+-----------
+1. Confirmado diff FIX1+FIX2 ya aplicado en /tmp/fix_reparto/motor_v2.py (Mac Studio)
+   contra /tmp/fix_reparto/motor_v2_original.py (extraído del contenedor
+   optifierro-backend). FIX2 ~L1042-1057, FIX1 ~L1059-1096.
+
+2. Ubicado el endpoint real: routers/programacion.py:1031 (POST /programacion/generar)
+   invoca programar_turno(); main.py:141 invoca una variante _programar_turno (no
+   revisada en detalle, no relevante para este ciclo — el endpoint activo usado por el
+   frontend es el de programacion.py).
+
+3. Verificación aislada FIX1/FIX2 (sin tocar prod): extraído el cuerpo exacto del bucle
+   de reparto (L1024-1067 original / L1024-1108 fixed) vía lectura de archivo, ejecutado
+   con funciones auxiliares reales (estimar_duracion_min, _operadores_candidatos,
+   _saltar_break, MAQUINAS_SIN_OPERADOR) importadas sin modificar desde el motor_v2.py
+   que corre en el contenedor. Input sintético basado en el caso real (Aaron
+   Antillanca/EURA 20_1/PRIMA 3D, hora_fin_turno=05:45).
+
+   Comandos clave:
+     scp /tmp/fix_reparto/{motor_v2_original.py,motor_v2.py,harness_verificacion.py} TO:/tmp/
+     ssh TO "MSYS_NO_PATHCONV=1 docker cp /tmp/motor_v2_original.py optifierro-backend:/tmp/fix_reparto_motor_v2_original.py"
+     ssh TO "MSYS_NO_PATHCONV=1 docker cp /tmp/motor_v2.py optifierro-backend:/tmp/fix_reparto_motor_v2_fix.py"
+     ssh TO "MSYS_NO_PATHCONV=1 docker cp /tmp/harness_verificacion.py optifierro-backend:/tmp/harness_verificacion.py"
+     ssh TO "MSYS_NO_PATHCONV=1 docker exec optifierro-backend python /tmp/harness_verificacion.py"
+
+   Resultado (a) solape operador: ORIGINAL asigna aantillanca a PRIMA 3D pese a solape
+   06:10-06:40 con Robomaster 55 (bug reproducido). FIXED salta al siguiente candidato
+   (bcandidato) y loguea el solape descartado. CONFIRMADO RESUELTO.
+
+   Resultado (b) tope de jornada: escenario típico (cursor antes de hora_fin) ORIGINAL
+   deja _fin_r=06:29 (89min/500kg) excediendo hora_fin=05:45; FIXED recorta a
+   _fin_r=05:45 (45min/252.8kg, proporción correcta). CONFIRMADO RESUELTO para este caso.
+   Escenario del caso real (cursor de la máquina sugerida YA estaba después de hora_fin
+   por ocupación previa): FIXED reduce a 0min/0kg (ya no hay sobre-corte de trabajo real)
+   pero el timestamp de la fila sigue siendo posterior a hora_fin (placeholder de
+   duración cero) — CAVEAT documentado en el reporte final, no es un defecto nuevo, es
+   una limitación reconocida en el propio comentario del FIX.
+
+4. Regresión (caso sin reparto): sucursal 14 (Coronel), turno día, fecha 2026-09-14,
+   468 PIDs OptiSteel pendientes reales al momento de la prueba. Reconstruido el input
+   real vía las mismas funciones del endpoint (_obtener_pids_pendientes_optisteel,
+   _obtener_operadores_disponibles, _ventana_desde_turnos_programados/_geovictoria).
+   Corrido programar_turno() con motor ORIGINAL y motor FIXED (módulo aislado cargado
+   vía importlib desde /tmp/fix_reparto_motor_v2_fix.py) sobre el MISMO input.
+
+   Bloqueo intermedio #1: conexión a Cubigest falló con error SSL ODBC ("unsupported
+   protocol") en el script standalone — causa raíz: falta replicar
+   os.environ["OPENSSL_CONF"]=".../openssl_legacy.cnf" que main.py fija antes de
+   cualquier import. Corregido.
+
+   Bloqueo intermedio #2: sucursal 1 turno día fecha 2026-09-14 tenía 0 PIDs pendientes
+   a esa hora (23:xx) — no servía para probar regresión con datos reales. Se probaron
+   combinaciones (sucursales 1/10/14 × fechas 14/15 × turnos día/noche) y se usó
+   sucursal 14 (468 PIDs) en su lugar.
+
+   Bloqueo intermedio #3: primera comparación dio "DIFERENCIA DETECTADA" espuria por
+   compartir la misma lista `etiquetas` (mutable) por referencia entre las 2 llamadas
+   (programar_turno la muta en sitio). Corregido con copy.deepcopy por llamada.
+
+   Resultado final: n_alerta_dura=0 en ambos motores (no se activó el bloque de reparto
+   para este batch, como se esperaba), n_tareas/ids/bolsa_sin_asignar idénticos, 0 diffs
+   campo a campo (nombre_maquina/fecha_inicio/fecha_fin/operador). CONFIRMADO SIN
+   REGRESIÓN.
+
+5. Limpieza: eliminados todos los archivos temporales copiados al contenedor
+   (fix_reparto_motor_v2_original.py, fix_reparto_motor_v2_fix.py,
+   harness_verificacion.py, regresion_sin_reparto.py) y al filesystem de TO (/tmp/*.py).
+   Verificado con `rm -f` + echo LIMPIO.
+
+QUÉ NO SE HIZO (explícitamente fuera de alcance)
+-------------------------------------------------
+- No se implementó FIX 3 (atribución de fila-resumen, nombre_maquina+fecha_fin de
+  distintos recursos) — PARADO por instrucción explícita, frontend depende de esos
+  campos top-level para el bloque visual del Gantt (GestorProgramacion.tsx líneas 294,
+  2019, 51, 1689-1701).
+- No se subió /tmp/fix_reparto/motor_v2.py a TO. No se sobreescribió el motor_v2.py real
+  del contenedor ni del repo.
+- No se hizo git commit ni git push.
+
+REPORTE COMPLETO: /tmp/resultado_fix_reparto_jornada_solape.md (Mac Studio)

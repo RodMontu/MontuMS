@@ -1,0 +1,25 @@
+# Sesion CCa-6 (Miaude/Coordinadora) - 2026-09-23 (~22:08)
+
+**Tarea:** B45 FP-LC: mapa y propuesta (solo lectura)
+**Lanzado por:** Miaude (ventana Coordinadora) con `nohup claude --model sonnet -p` desde el Mac Studio; accesos a TO por SSH (alias `TO`).
+**Nota de fidelidad:** el encargo exigia que la salida por stdout fuera solo un RESUMEN; el detalle completo (evidencia, consultas, arnes) esta en el informe citado en la bitacora (`docs/agentes/`). Este archivo conserva la salida capturada, no un transcript completo de terminal.
+**Bitacora:** `bitacora_accesos_torres_ocaranza.md`, entrada 2026-09-23.
+
+## Salida capturada
+```
+RESUMEN — B45 FP-LC (SOLO LECTURA, informe completo en `CCa6_b45_fplc_mapa_20260923.md`):
+
+**Datos reales (últ. 2 sem.):** 5 piezas / 7.594 kg a FP-LC = 0,40% etiquetas / 0,33% ton (total) — 0,90%/0,63% en Cerrillos. 9 de 20 turnos guardados de Cerrillos SÍ muestran FP-LC en el Gantt.
+
+**Mapa:** único punto de decisión es `motor_v2.py:458-468` (`resolver_ruta`, caso especial FP-LC). Está en `MAQUINAS_ACTIVAS["Cerrillos"]` y `MAQUINAS_SIN_OPERADOR` (`motor_v2.py:130-142`). SQLite `maquinas_info` la tiene como `operativa` (suc=10, id=17) → se propaga sin filtro a `/api/maquinas` → Gestor de Máquinas, Hebras, reasignación manual del Gantt (`programacion.py:794-806`, `GestorProgramacion.tsx` RepartoModal). **Hallazgo clave:** hoy el backend NO rechaza reasignar manualmente una pieza real a FP-LC.
+
+**Opción recomendada:** (A) no programar/excluir de pendientes, filtrando en el punto único `resolver_ruta`, más quitar FP-LC de `MAQUINAS_ACTIVAS` para cerrar el hueco de reasignación manual.
+
+**Puntos de cambio:** `motor_v2.py:466-468`, `motor_v2.py:130-142`; opcional dato SQLite `maquinas_info.estado_maquina` (NO VERIFICADO si frontend filtra por ese campo); si no, 2-3 archivos frontend.
+
+**Riesgo mayor:** `motor_v2.py`/`programacion.py` tienen working tree sucio de otro CCa trabajando B16 en las mismas líneas — **no tocar antes de coordinar**. Volumen bajo (<1%), no es urgente para mañana; alcanza con explicarlo verbalmente en la demo.
+
+```
+
+## Cierre
+Ver informe y entrada de bitacora 2026-09-23.

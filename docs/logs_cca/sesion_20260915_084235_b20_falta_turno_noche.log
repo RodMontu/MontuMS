@@ -1,0 +1,109 @@
+SESION: B20 - falta_turno_noche
+Fecha: 2026-09-15
+Agente: CCa (Anthropic API)
+Repo: scrap-geovictoria (TO, /c/Users/OptiFierro/Desktop/scrap-geovictoria)
+
+TAREA
+-----
+Fix del mecanismo de chequeo de asistencia DIARIO (scraper_geovictoria.py,
+NO turnos_programados/B14, no tocado) que marcaba FALTA a personas cuyo
+turno real es distinto al momento del chequeo. Caso disparador: Bastian
+Isaias Millan Mardones (Vista Clara/"Cerrillos"), turno noche entra 20:36,
+aparecia con estado de un chequeo de la manana sin indicar turno noche.
+
+PASO 1 - INVESTIGACION
+-----------------------
+- Funcion responsable: _determinar_estado(permiso, hora_ingreso) en
+  scraper_geovictoria.py:81. Llamada desde parse_excel_gestion_asistencia()
+  linea 264 (antes del fix), un registro por persona/fecha leido del Excel
+  de GeoVictoria.
+- Fuente del horario esperado: campo 'turno' del propio Excel de GeoVictoria
+  (columna Turno, ej. "20:36 - 06:00(60 mins)"), parseado por _parse_turno()
+  en hora_inicio_turno/hora_fin_turno. Esto ya se guarda en la fila pero
+  _determinar_estado() NUNCA lo recibia como parametro - por eso no podia
+  distinguir "aun no le toca" de "no llego a su turno".
+- Confirmado con datos reales en asistencia.db (via docker exec
+  geovictoria_api python): registro de HOY (2026-09-15) para Bastian Millan
+  Mardones: turno='20:36 - 06:00(60 mins)', hora_inicio_turno='20:36',
+  hora_ingreso=None, estado='FALTA' -> reproduce el bug en vivo antes del fix.
+
+PASO 2 - IMPLEMENTACION
+-------------------------
+Archivo: scraper_geovictoria.py
+- Nuevas funciones _turno_aun_no_inicia(fecha, hora_inicio_turno, ahora) y
+  _turno_label(hora_inicio_turno) ("TURNO DIA"/"TURNO NOCHE"/"TURNO
+  PENDIENTE" segun rango horario, mismo criterio que _inferir_turno en
+  main.py).
+- _determinar_estado() ahora acepta fecha, hora_inicio_turno, ahora
+  (opcional, default datetime.now()). Antes de devolver "FALTA" (tanto en
+  la rama de permiso no reconocido como en la rama sin permiso), verifica
+  si el turno real todavia no arranca para HOY; si es asi, devuelve el
+  turno correspondiente en vez de FALTA. Si la fecha es un dia ya cerrado
+  (distinto de "ahora".date()), el chequeo de "aun no inicia" no aplica y
+  se mantiene la logica FALTA original.
+- Call site actualizado (linea ~264->303 tras el fix):
+  _determinar_estado(permiso, hora_ingreso, fecha, hora_inicio_turno)
+- No se toco turnos_programados ni ningun archivo relacionado a B14.
+- No se toco el motor de OptiFierro (decision de Montu).
+
+Edicion hecha localmente en /tmp/scraper_lf.py (LF), verificada con
+py_compile, reconvertida a CRLF y escrita en TO via
+`ssh TO "cat > .../scraper_geovictoria.py" < archivo_local` (scp fallo por
+traduccion de rutas de git-bash en Windows; cat+redirect funciono). Mirror
+local ~/graphify-workspace/scrap-geovictoria/ actualizado tambien.
+
+PASO 3 - VERIFICACION
+------------------------
+1) py_compile limpio dentro del contenedor:
+   ssh TO "MSYS_NO_PATHCONV=1 docker exec geovictoria_api python -m py_compile /app/scraper_geovictoria.py"
+   -> COMPILE_OK
+
+2) Caso real Bastian Millan Mardones (turno noche, HOY 2026-09-15),
+   ejecutando la funcion real importada desde /app dentro del contenedor:
+   sg._determinar_estado('', None, date(2026,9,15), '20:36', ahora=datetime(2026,9,15,8,53))
+   -> 'TURNO NOCHE'  (antes del fix: 'FALTA')
+
+3) Caso de FALTA real (control negativo): Sebastian Leonardo Quezada Leal,
+   sucursal 14, fecha 2026-09-14 (dia ya cerrado), turno 08:00-17:00, nunca
+   marco hora_ingreso:
+   sg._determinar_estado('', None, date(2026,9,14), '08:00', ahora=datetime(2026,9,15,9,0))
+   -> 'FALTA'  (correcto, no se rompio la deteccion real de faltas)
+
+4) Casos sinteticos adicionales corridos localmente antes de tocar TO:
+   - Turno dia 08:00, chequeo mismo dia 06:00 (antes de su ingreso) -> 'TURNO DIA'
+   - Turno dia 08:00, chequeo mismo dia 09:00 sin marca (ya paso su hora) -> 'FALTA'
+   - Turno noche 20:36, mismo dia 23:00 sin marca (ya paso su hora) -> 'FALTA'
+   - hora_ingreso presente -> sigue devolviendo 'PRESENTE' sin cambios
+
+OBSERVACION FUERA DE ALCANCE (NO TOCADA)
+------------------------------------------
+Se detecto, sin corregir (no forma parte de la especificacion de B20 y el
+root cause es distinto), que los dias marcados turno='Descanso' en el
+Excel (hora_inicio_turno=None) tambien caen en estado 'FALTA' porque la
+palabra "descanso" solo se busca en el campo `permiso`, no en el campo
+`turno`. Ejemplos reales: Bastian Millan Mardones 2026-09-06, 09-12, 09-13
+-> estado='FALTA' con turno='Descanso'. Reportar a Montu para decidir si
+amerita un ticket separado.
+
+DEPLOY
+------
+No se hizo git commit ni push (regla explicita de la tarea). Miaude revisa
+el diff y hace el deploy. Como referencia: el scraper corre como proceso
+python fresco por ejecucion programada (scheduler/profile scraper), no
+requiere reiniciar el contenedor API para tomar el cambio en la proxima
+corrida; si se quiere ver reflejado antes, corresponde re-ejecutar el
+scraper (POST /scraper/ejecutar) despues del deploy, siguiendo el protocolo
+docker compose build --no-cache && docker compose up -d si se reconstruye
+imagen.
+
+GRAPHIFY (AR-008)
+------------------
+No se pudo ejecutar el hook/skill de graphify en esta sesion: no esta
+instalado como skill/hook para este directorio de trabajo (graphify claude
+install no aplicado aqui, solo existe historial de sesiones previas en
+~/.claude/projects/-Users-montu-graphify-workspace-scrap-geovictoria). Se
+sincronizo manualmente el mirror local
+~/graphify-workspace/scrap-geovictoria/scraper_geovictoria.py con el
+archivo final aplicado en TO, para que un graphify run posterior (manual,
+por Montu/Miaude) refleje el estado post-fix. Documentado para que Montu
+decida si instalar el hook en este working dir a futuro.

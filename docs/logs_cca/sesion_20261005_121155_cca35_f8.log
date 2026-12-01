@@ -1,0 +1,9 @@
+Task CCa-35 (F8) is complete. Summary:
+
+**Backend** (`routers/programacion.py`): added `_marcar_adelanto_desde_cuadro`, called once in `obtener_programacion` before cajita grouping — marks `viene_de_futuro=True` only when a viaje's dates in `cuadro_programacion_optisteel` are *exclusively* after the turno date, never downgrading an existing `True`. 9 new unit tests pass; existing cajita-viaje/adelanto suites still pass (32 tests, 3 skipped, same baseline as main checkout).
+
+**Frontend** (`GestorProgramacion.tsx`): adelantado keeps its black dashed ribete (fixed a stale "celeste" comment); no-A630 border switched from solid to dashed; when both apply, the orange sits inside and the black outline shifts to a positive offset so they don't overlap; the ribete now also renders when an event spans the colación break; removed the "inminente" concept and the stray orange used for avería (isSemi borderTop) and IT-detenida in the Bolsa card; updated the Gantt legend. `npx tsc --noEmit` is clean.
+
+**Docs**: updated the ribete table/paragraph in `MANUAL_USUARIO_SPP.md` and the quick-reference section in `GUIA_RAPIDA_JEFE_PLANTA.md` (left uncommitted, matching the repo's pre-existing uncommitted state).
+
+3 commits are local on `ola1-f8` (base `c818ff6`), nothing pushed, main checkout untouched. Full report with decisions and NO VERIFICADO items is at `/Users/montu/MontuMS/docs/agentes/CCa35_f8_ribetes_20261005.md`. One thing worth flagging to Montu/Miaude: the task named "`isDetenida` en `DraggableTarea`" as orange-for-avería to remove, but that variable is actually "IT Detenida" (manual lock), a different concept from the machine-breakdown `isDetenida` in `DroppableMachine` — I followed the instruction literally and removed it, noted the ambiguity in the report.

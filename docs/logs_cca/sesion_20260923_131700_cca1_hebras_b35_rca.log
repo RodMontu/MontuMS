@@ -1,0 +1,21 @@
+# Sesion CCa-1 (Miaude/Coordinadora) - 2026-09-23 (~13:17)
+
+**Tarea:** RCA HEBRAS-01 y estado real de B35 (solo lectura)
+**Lanzado por:** Miaude (ventana Coordinadora) con `nohup claude --model sonnet -p` desde el Mac Studio; accesos a TO por SSH (alias `TO`).
+**Nota de fidelidad:** el encargo exigia que la salida por stdout fuera solo un RESUMEN; el detalle completo (evidencia, consultas, arnes) esta en el informe citado en la bitacora (`docs/agentes/`). Este archivo conserva la salida capturada, no un transcript completo de terminal.
+**Bitacora:** `bitacora_accesos_torres_ocaranza.md`, entrada 2026-09-23.
+
+## Salida capturada
+```
+RESUMEN
+- **Veredicto A (HEBRAS-01):** confirmado el punto de quiebre. UI escribe en SQLite tabla `hebras` (`routers/maquinas.py`), pero el motor programa con `Maestro_operadores_maquinas.xlsx` cargado una sola vez al boot (`motor_v2.py:283-289`) y **nunca refrescado desde SQLite** — `cargar_desde_sqlite()` sobreescribe diámetros/operadores/rutas/restricciones pero jamás hebras. Excel con `mtime` 2026-03-19 (6 meses stale). En Coronel (Dobladoras 2/3/4) SQLite real = 3-10 hebras, motor usa default `1` → subestima capacidad hasta 10x. Filtro `val in (1,2)` en `motor_v2.py:287` es bug secundario que además descartaría esos mismos valores reales aunque se corrigiera el Excel.
+- **Veredicto B (B35):** **ABIERTO** parcialmente. El cálculo de asignación (POST `/generar`) sí aplica ±15min correctamente cuando hay datos de Geovictoria/turnos_programados. Pero `obtener_programacion()` (GET, carga de pantalla) nunca devuelve `metadata` (`programacion.py:365-369`), así que tras cualquier recarga el Gantt/drag-and-drop caen a `jornadaInicio/jornadaFin` (sin buffer) o hardcode — el buffer solo vive en memoria de React durante la sesión post-"Generar". No hay commits en TO posteriores a `ff00b59` que lo hayan cerrado.
+- **Archivos clave:** `backend/motor_v2.py`, `backend/routers/maquinas.py`, `backend/routers/programacion.py`, `backend/main.py`, `frontend/.../GestorProgramacion.tsx`, `frontend/.../GestorMaquinas.tsx`.
+- **Riesgo para el jueves 24-09:** alto en ambos frentes si se entrega sin avisar — HEBRAS-01 afecta directamente los tiempos programados en Coronel (subestimación grave de capacidad real); B35 puede mostrar el Gantt "corrido" ±15min respecto a lo realmente asignado en cualquier vista que no sea la inmediatamente posterior a un "Generar Programación".
+
+Informe completo: `/Users/montu/MontuMS/docs/agentes/CCa1_hebras_b35_20260923.md`
+
+```
+
+## Cierre
+Ver informe y entrada de bitacora 2026-09-23.

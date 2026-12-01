@@ -1,0 +1,138 @@
+SESION — B28 (fix largo típico), B27 (commit combinado), B22 (investigación averías)
+Fecha: 2026-09-14 21:21
+Agente: CCa
+Repo: TO (C:\Users\OptiFierro\Desktop\optifierro), rama de trabajo actual (sin commit,
+sin push — pendiente review y commit de Miaude, como se pidió explícitamente)
+Autorización: B28 autorizado DIRECTAMENTE por Montu para tocar
+backend/routers/tiempos_maquina.py (territorio Motor de Tiempos, sección 12 de
+REGLAS_CARDINALES_FLUJO_ORQUESTADO.md) — nota dejada también para esa ventana.
+
+Graphify (AR-008): consultado ANTES de tocar código. Grafo `optifierro` estaba
+desactualizado (marcado `7581b9a`, código real ya en `c3d42b00` desde una
+regeneración de otra sesión sin registrar en mapeo_codigo_graphify.md — pendiente
+reconstruir el origen). Con el grafo (aun en `c3d42b00`) se confirmó que
+`get_tiempos_maquina()` es función aislada, sin otros llamadores internos más allá
+de `_cubigest_conn()` — blast radius mínimo, seguro de tocar. Regenerado DESPUÉS del
+fix (ver detalle y limitación de la etiqueta de commit en
+~/MontuMS/docs/mapeo_codigo_graphify.md sección 6).
+
+============================================================
+TAREA 1 (B28, Tier 2) — Fix unidades avg_largo_mm
+============================================================
+Estado: HECHO (cambio de código real)
+Archivo: backend/routers/tiempos_maquina.py (única línea de lógica tocada)
+Causa raíz confirmada: `p.Largo` en Cubigest viene en METROS, no en mm. El cálculo
+`avg_largo = round(sum(largos) / len(largos), 0)` promediaba el valor crudo en
+metros y lo etiquetaba como mm sin convertir.
+Fix: `avg_largo = round(sum(largos) / len(largos) * 1000, 0) if largos else None`
+(comentario agregado explicando la razón — Cubigest en metros).
+Diff acotado confirmado con `git diff` en TO: únicamente el fix de unidades (línea
+de cálculo + comentario), nada más tocado en el archivo.
+
+Verificación:
+- `python -m py_compile backend/routers/tiempos_maquina.py` en TO → OK, sin errores.
+- Prueba real con el caso de prueba usado ayer para diagnosticar (forma=3,
+  diámetro=28mm, Cerrillos [sucursal_id=10], Robomaster 60, 6 meses), ejecutada
+  read-only dentro del contenedor `optifierro-backend` (mismo pyodbc/.env que usa
+  el backend real, sin rebuild ni redeploy — no se tocó producción):
+    n=58 registros, avg_Largo crudo Cubigest = 9.5959 (metros)
+    ANTES del fix: avg_largo_mm = 10.0   (sin sentido, valores <20)
+    DESPUÉS del fix: avg_largo_mm = 9596.0  (miles de mm, coherente con una
+    pieza de forma 3 / diámetro 28mm)
+  Script de prueba temporal borrado del contenedor y del host al terminar
+  (no quedó código de test commiteado).
+
+============================================================
+TAREA 2 (B27, ya lista) — Quitar "Escenarios estimados por dotación"
+============================================================
+Estado: CONFIRMADO — el working tree de TiemposPorMaquina.tsx YA tenía ambos
+cambios juntos de una sesión anterior:
+  (1) Removido el bloque JSX "Escenarios estimados por dotación" (tabla
+      Solo operador / +1 ayudante / +2 ayudantes + nota al pie).
+  (2) Agregadas las columnas "Largo típ. (mm)" y "Peso típ. (kg)" a la tabla
+      principal, leyendo `avg_largo_mm` / `avg_peso_kg` del backend (ahora
+      correctos gracias al fix de Tarea 1).
+No se modificó nada adicional en este archivo en esta sesión — solo se verificó
+que el estado ya presente en TO era el correcto para el commit combinado.
+
+Verificación:
+- `npx tsc -b` en frontend/ (TO) → limpio, sin errores.
+
+============================================================
+TAREA 3 (B22, solo investigación — NO se modificó código)
+============================================================
+Hallazgos:
+(a) El "gestor de averías" visible para el operador (backend/routers/averias.py,
+    consumido por el Gantt) es 100% SQLite (`optifierro_v2.db`, tabla `averias` +
+    `maquinas_info.estado_maquina`). NO consulta Cubigest en ningún endpoint de
+    ese router — registro/lectura manual por el operador únicamente.
+    La consulta real a Cubigest para estado de avería existe en otra parte:
+    `database_cubigest.py::obtener_estado_maquinas()` (tabla `NotificacionAveria`),
+    pero solo se usa como FALLBACK dentro de `motor_v2.py` (motor de asignación),
+    y solo se ejecuta si la lectura de SQLite `averias` lanza excepción — en
+    operación normal casi nunca se llega a usar. Además, `motor_v2.py` complementa
+    (no reemplaza) con `_maquinas_inactivas_cubigest()`, que sí consulta Cubigest
+    siempre (`MAQUINA.MAQ_ACTIVA='N'`), pero eso es "máquina dada de baja", no
+    "avería" — son conceptos distintos.
+(b) Frecuencia: `obtener_estado_maquinas()` (Cubigest, NotificacionAveria) —
+    caché TTL 15 min, pero solo se invoca dentro del cálculo de programación
+    (`motor_v2`), el cual corre automáticamente 2 veces al día vía scheduler
+    (job_dia 08:10, job_noche 20:10, L-V sin feriados CL, por sucursal 1/10/14 —
+    ver backend/main.py) y también bajo demanda cuando el usuario aprieta
+    "Reprogramar" (POST /api/programacion/generar). Pero como es solo fallback de
+    SQLite, en la práctica casi no se ejecuta.
+    `_maquinas_inactivas_cubigest()` (MAQ_ACTIVA) sí se consulta siempre que corre
+    el motor, con el mismo caché de 15 min.
+(c) Consulta real (SOLO LECTURA, ejecutada desde TO vía contenedor backend,
+    mismas credenciales que usa el backend — sin credenciales nuevas):
+    - Máquina real en Cubigest: "EURA 20_2" (guion bajo, no guion) — MAQ_ID=87,
+      MAQ_NRO=111, IdSucursal=1 (Calama), MAQ_ACTIVA='S' (activa, no dada de baja).
+    - `NotificacionAveria` para MAQ_ID=87: SIN REGISTROS. Según la lógica de
+      `obtener_estado_maquinas()`, "sin avería registrada → operativa (default)".
+    - SQLite `averias` (fuente primaria real, tabla `averias` + `maquinas_info`):
+      última avería registrada '2026-03-23 16:33' → 'detenida', LEVANTADA el
+      '2026-05-13 14:17' → 'operativa'. `maquinas_info.estado_maquina` actual =
+      'operativa'.
+    CONCLUSIÓN: tanto Cubigest (sin averías activas) como SQLite (última
+    levantada hace meses) coinciden en que EURA 20_2 (Calama) debería aparecer
+    OPERATIVA ahora mismo, no detenida. Si en la UI aparece detenida, la causa
+    NO está en la lectura de Cubigest ni en la tabla `averias` — habría que
+    revisar el estado en memoria (`global_recursos`) o un problema de sync en el
+    frontend/caché de sesión. No se investigó más allá por estar fuera del
+    alcance de "solo diagnóstico" pedido.
+Scripts de consulta temporales borrados del contenedor y del host al terminar.
+No se guardó ningún dato crudo de Cubigest fuera de /tmp/ (limpiado).
+
+============================================================
+PENDIENTE / SIGUIENTE PASO
+============================================================
+- Miaude: revisar diff (`git diff` en TO, acotado a
+  backend/routers/tiempos_maquina.py + frontend/.../TiemposPorMaquina.tsx) y
+  comitear + pushear cuando corresponda.
+- Después del push: regenerar Graphify una vez más para atar el grafo al hash de
+  commit real (ver nota en mapeo_codigo_graphify.md sección 6).
+- Reconstruir en una próxima sesión cuándo/quién regeneró el grafo de `optifierro`
+  a `c3d42b00` sin dejar registro — hueco de trazabilidad detectado hoy.
+- B22: si Montu quiere profundizar en por qué EURA 20_2 podría verse "detenida"
+  en pantalla pese a que ambas fuentes de datos dicen operativa, es una tarea
+  aparte (no autorizada hoy para modificar código).
+
+
+---
+ACTUALIZACIÓN (mismo día, ~21:40): DESPLEGADO EN PRODUCCIÓN.
+Ejecutor: Miaude, autorizado por Montu ("nadie está usando el sistema").
+docker compose build --no-cache backend frontend + up -d --force-recreate
+en TO. Ambos contenedores arrancaron limpios (logs sin error).
+
+Verificación real post-deploy:
+- B21: GET /api/programacion/presencia?sucursal=10&turno=noche ->
+  ultimo_scrape: 08:53:00, geovictoria_ok: true. Confirma en vivo el mismo
+  horario que Montu había marcado como sospechoso para Bastián Millán en
+  el QA — deja B20 listo para atacar con este dato ya visible.
+- B28: verificación externa vía curl no encontró el endpoint correcto
+  (ruta adivinada, no confirmada) — se deja como pendiente menor si hace
+  falta re-verificar; la verificación válida sigue siendo la de CCa dentro
+  del contenedor (10mm -> 9596mm, antes/después).
+
+Cubre el despliegue de ambos commits de hoy: 6eb7f49 (B21) y e42e6a2
+(B28+B27).

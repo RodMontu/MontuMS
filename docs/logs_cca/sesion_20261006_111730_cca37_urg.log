@@ -1,0 +1,13 @@
+I'll leave the DB copy in the worktree (it's gitignored, harmless, and useful if Miaude wants to re-verify before running the migrations) — no need to delete it.
+
+## Resumen
+
+Worktree `optifierro_urg1` (branch `fix-urgente-1`) listo, commiteado localmente, sin push.
+
+**Parte A — colisión "jcastillo":** confirmado que `sucursal_id=1` es **Calama**, no Cerrillos como decía el ticket. Causa raíz encontrada en `routers/admin.py::sincronizar_operadores_desde_gv` (genera username sin chequear colisión entre personas nuevas del mismo batch). Corregido ahí + migración de datos documentada (`migrate_fix_jcastillo_20261006.py`, no ejecutada contra producción) + 3 tests nuevos, todos en verde, sin romper la suite existente.
+
+**Parte B — averías Calama:** las 3 hipótesis del ticket (tests contaminando la BD, scheduler caído, bug de fusión) quedaron **descartadas con evidencia** — verificado en vivo que el sync corre cada 30 min y ya está al día. La causa real es otra: una avería **manual** de COIL 14 de **2026-03-23** nunca se "levantó", y el código no caduca esa fuente por diseño explícito (para que el jefe de planta la detecte). Carro de Corte y EURA 16 ya están correctos ahora mismo. Migración documentada lista (`migrate_levantar_coil14_20261006.py`, no ejecutada contra producción).
+
+De paso until encontré que 2 tests de `test_averias_cubigest.py` fallan también en el checkout principal (sin mis cambios) por IDs de fixture hardcodeados que quedaron obsoletos frente a la BD real en crecimiento — lo dejé anotado en el informe para que no se confunda con una regresión de esta rama.
+
+Todo el detalle, evidencia y comandos pendientes de confirmación están en `docs/agentes/CCa37_urgentes_20261006.md` dentro del worktree. Las dos migraciones de datos quedan listas pero **sin ejecutar contra la BD real** — necesitan luz verde de Montu/Miaude antes del deploy.

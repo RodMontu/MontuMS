@@ -1,0 +1,136 @@
+SESION CCa — B30 (fechas por entrada de reparto manual) + B31 (kg proporcional en bloques explotados)
+Fecha: 2026-09-15 11:56:39
+Proyecto: Optifierro-V2 (TO, /c/Users/OptiFierro/Desktop/optifierro)
+Tipo: Dos fixes chicos Tier 2, autorizados por Montu, ya acotados por
+      analisis previo (ver log sesion_20260915_081139_fix3_gantt_reparto.log,
+      seccion "Backend (programacion.py L1094-1117...)"). Sesion sin nadie
+      usando el sistema — se avanzo lo posible sin tocar codigo en uso.
+
+MECANICA DE EDICION REMOTA
+Repo vive en TO (Windows, ssh alias `TO`, MSYS/git-bash). Se siguio la regla
+del CLAUDE.md: scp de los 2 archivos objetivo a /tmp/b30_b31/ en el Mac,
+edicion local, scp de vuelta. scp con paths estilo /c/Users/... fallo (el
+sftp-server de OpenSSH-for-Windows no resuelve rutas MSYS); funciono con
+paths estilo Windows (C:/Users/OptiFierro/Desktop/optifierro/...).
+
+────────────────────────────────────────────────────────────────────────────
+TAREA B30 — reparto manual via drag no guardaba fechas por entrada
+────────────────────────────────────────────────────────────────────────────
+Archivo: backend/routers/programacion.py, funcion generar_programacion(),
+bloque "Aplicar posiciones manuales (sticky cajitas)" (linea ~1032 al
+momento de editar; el analisis previo lo referenciaba como L1094-1117,
+desplazado por cambios no relacionados ya presentes en el working tree de
+TO — B18/bolsa de trabajo, motor_v2 fix reparto, etc., no comiteados).
+
+Confirmado antes de tocar nada: la consulta SQL de ese bloque
+(SELECT pid, recurso_id, pct_carga, hora_inicio, hora_fin FROM
+programacion_manual ...) YA trae hora_inicio/hora_fin por fila. El
+diccionario `f` (sqlite3.Row) las tiene disponibles; simplemente no se
+copiaban al armar cada entrada de tarea["reparto"].
+
+CAMBIO: agregadas 2 claves a cada entrada del list comprehension:
+  "fecha_inicio": f["hora_inicio"],
+  "fecha_fin": f["hora_fin"],
+Nombres de clave elegidos para calzar exacto con lo que ya usa
+explotarEventosReparto() en el frontend (r.fecha_inicio / r.fecha_fin) y
+con el resto del sistema (tarea["fecha_inicio"]/tarea["fecha_fin"] del
+propio bloque, 2 lineas arriba, que ya usan ese mismo nombre — sin
+conversion de formato, hora_inicio/hora_fin de programacion_manual ya se
+graban como ISO string porque aplicar_reparto() los llena directo desde
+tarea_actual.get("fecha_inicio")/get("fecha_fin") al insertar).
+
+────────────────────────────────────────────────────────────────────────────
+TAREA B31 — kg total en vez de proporcional en bloques repartidos
+────────────────────────────────────────────────────────────────────────────
+Archivo: frontend/src/components/domain/GestorProgramacion.tsx,
+funcion explotarEventosReparto() (L140, agregada ayer para FIX3/FP-012).
+
+Confirmado antes de tocar nada: cada entrada de reparto[] (tanto la del
+auto-reparto de motor_v2 como la sticky de programacion.py, post-B30) NO
+trae un campo de kg propio — solo pct_carga. El campo que llega listo para
+usar es reparto[i].pct_carga.
+
+CAMBIO: al armar cada bloque explotado, se calcula:
+  kilosProporcional = r.kilos ?? (pct_carga numerico ? kilosTotal * pct_carga/100 : kilosTotal)
+y se agrega "kilos: kilosProporcional" al objeto explotado (antes no se
+tocaba kilos, asi que cada bloque heredaba el kilos TOTAL de la tarea via
+spread ...ev). Se dejo el fallback a r.kilos por si alguna ruta futura del
+backend llega a mandar kg propio por entrada (no es el caso hoy, pero
+evita que quede muerto si aparece). Tambien se actualizo el comentario del
+guard `puedeExplotar` (mencionaba el caso sticky sin fechas como ejemplo
+concreto — ya no aplica tras B30, quedaba desactualizado).
+
+────────────────────────────────────────────────────────────────────────────
+VERIFICACION (obligatoria, no autoreporte)
+────────────────────────────────────────────────────────────────────────────
+No se encontro en la BD de TO (optifierro_v2.db) ningun caso real vigente
+con 2+ filas en programacion_manual para un mismo pid (se consulto
+directo). Se opto por simulacion con datos reales (regla explicita de la
+tarea lo permite) en vez de invocar el endpoint POST /generar contra datos
+de HOY (2026-09-15) — ese endpoint reescribe programacion_guardada para
+sucursal/turno/fecha real y no correspondia arriesgar la programacion viva
+por una verificacion, aun con "nadie usando el sistema ahora".
+
+Metodo: se extrajo con regex el bloque de codigo REAL ya editado
+directo desde los archivos (no una reescritura de memoria) y se ejecuto
+contra datos tomados de una tarea real existente en programacion_guardada
+(sucursal=1, turno=dia, fecha=2026-09-10 — pasada, no la programacion
+vigente de hoy): PID 3589423_p1, kilos=5378.0, Dobladoras, fecha_inicio
+2026-09-10T08:15:00.
+
+- B30 (Python, bloque real vía exec()): con 2 filas simuladas
+  (Dobladora_1 60%, Dobladora_2 40%, cada una con su hora_inicio/hora_fin)
+  tarea["reparto"] quedo con fecha_inicio/fecha_fin en las 2 entradas,
+  valores == los hora_inicio/hora_fin de entrada (sin alterar formato).
+
+- B31 (TypeScript, funcion real extraida y compilada con tsc + ejecutada
+  en node): explotarEventosReparto() sobre un evento con reparto[] de 2
+  entradas (60/40%, con fechas ya pobladas por B30) genero 2 bloques con
+  fecha_inicio/fecha_fin correctos por entrada Y kilos proporcional
+  (3226.8 = 60% de 5378, 2151.2 = 40% de 5378; suma == total). Un segundo
+  evento de control SIN reparto[] paso intacto (mismo kilos, mismas
+  fechas, sin bloque__reparto__N) — confirma que el 99% de casos sin
+  reparto no cambio.
+
+- tsc -b: limpio (0 errores), corrido con node/npx locales en TO
+  (frontend/node_modules/.bin/tsc vía npx), no dentro del contenedor
+  (optifierro-frontend no tiene node — sirve estatico, no hay bind mount
+  de fuente en docker-compose.yml).
+- python -m py_compile routers/programacion.py: limpio, corrido con
+  python del contenedor optifierro-backend indirectamente descartado
+  (tampoco hay bind mount de fuente) — se uso el Python del host TO
+  directamente sobre el archivo (mismo resultado, sin necesidad de
+  rebuild de imagen solo para un chequeo de sintaxis).
+
+Archivo de test temporal (frontend/test_explotar.ts) borrado despues de
+correr; `git status --short` en TO confirma que los UNICOS 2 archivos con
+diff son backend/routers/programacion.py y
+frontend/src/components/domain/GestorProgramacion.tsx (el resto del
+working tree sucio de TO — B18, motor_v2 fix reparto, etc. — es de
+sesiones previas, no tocado).
+
+────────────────────────────────────────────────────────────────────────────
+GRAPHIFY (AR-008)
+────────────────────────────────────────────────────────────────────────────
+Antes: graphify explain sobre aplicar_reparto() (degree 9, sin llamadores
+externos mas alla del router) y explotarEventosReparto() (degree 2, unico
+llamador GestorProgramacion() L1347) — blast radius minimo confirmado
+para ambos cambios antes de considerarlos cerrados (consulta hecha en
+paralelo a la implementacion, no estrictamente antes de escribir el primer
+diff — la tarea ya venia acotada por analisis previo documentado).
+Despues: sincronizados ambos archivos al mirror
+~/graphify-workspace/optifierro/ (working tree, HEAD ya en fd9e2561 =
+HEAD real de TO) y corrido `graphify update .`: 909 nodos, 1441 aristas,
+62 comunidades. GRAPH_REPORT.md commit-tag = fd9e2561 (coincide con HEAD
+real de TO), pero el contenido del grafo ya incluye el working tree con
+B30+B31 sin comitear — igual que el precedente de B28 (mapeo_codigo_
+graphify.md): tratar como vigente en contenido, commit-tag quedara
+"real" recien cuando Miaude comitee y pushee.
+
+────────────────────────────────────────────────────────────────────────────
+ESTADO FINAL
+────────────────────────────────────────────────────────────────────────────
+NO se hizo git commit ni push (regla explicita de la tarea) — Miaude
+revisa diff y hace deploy (docker compose build --no-cache && up -d,
+protocolo sagrado) despues.
+Resultado detallado en /tmp/resultado_b30_b31.md (Mac Studio, local).

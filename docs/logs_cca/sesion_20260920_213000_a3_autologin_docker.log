@@ -1,0 +1,84 @@
+SESION: A3 - Auto-login de Windows para recuperacion automatica del sistema
+Fecha: 2026-09-20, 21:15-21:40 (hora Chile)
+Ejecutor: Miaude (guia paso a paso) + Rodrigo Montuschi (ejecucion en Windows,
+via RDP)
+Motivo: TO requeria que alguien se conectara manualmente por RDP para que
+Docker Desktop arrancara correctamente. Sin esto, un reinicio del servidor
+(planificado o por corte de luz/falla) dejaria el sistema OptiFierro/
+GeoVictoria caido hasta que alguien notara y se conectara.
+
+CONTEXTO PREVIO RELEVANTE: incidente del 14-09-2026 ~22:07, donde Docker
+Desktop se lanzo remotamente via SSH (sin sesion de escritorio real) para
+recuperar el sistema de una caida - esto dejo la ventana/icono de Docker
+Desktop "huerfana" (proceso corriendo, sin sesion interactiva asociada),
+sin afectar el funcionamiento real de los contenedores pero impidiendo
+verlo visualmente. Este incidente motivo abordar A3 hoy.
+
+PASO 1 - Intento via netplwiz (Panel de Cuentas de Usuario):
+La casilla "Los usuarios deben escribir su nombre y contrasena..." no
+aparecio ni siquiera entrando a Propiedades de la cuenta OptiFierro
+(captura de pantalla confirmada). Causa exacta no determinada (comportamiento
+conocido de Windows en ciertas configuraciones) - se descarto este metodo.
+
+PASO 2 - Configuracion via Registro de Windows (metodo alternativo,
+mas confiable):
+Ruta: HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon
+Valores modificados/creados (por Rodrigo, directo en regedit, contrasena
+nunca vista ni manejada por Miaude):
+- AutoAdminLogon: cambiado de "0" a "1"
+- DefaultUserName: cambiado de "Informatica" (valor viejo, de otra config)
+  a "OptiFierro"
+- DefaultPassword: NO EXISTIA como valor en el registro (verificacion previa
+  de Miaude via PowerShell Get-ItemProperty fue enganosa - un Select-Object
+  sobre una propiedad inexistente devuelve vacio en vez de error, dando la
+  falsa impresion de que ya existia). Se creo como Valor de cadena (String
+  Value) nuevo, con la contrasena real de la cuenta Windows OptiFierro.
+- DefaultDomainName: sin cambios (ya estaba en ".", correcto para cuenta local)
+
+Verificado por Miaude via PowerShell (sin exponer la contrasena):
+- AutoAdminLogon = 1
+- DefaultUserName = OptiFierro
+- DefaultPassword existe, largo = 15 caracteres (contenido nunca mostrado)
+
+PASO 3 - Prueba real: reinicio completo del servidor.
+Comando ejecutado por Miaude via SSH: shutdown /r /t 5
+(nota tecnica: requirio MSYS_NO_PATHCONV=1 por conversion de rutas de
+Git Bash sobre /r y /t - documentado como aprendizaje).
+Autorizado explicitamente por Montu, con RDP abierto para observar.
+
+VERIFICACION POST-REINICIO (rigurosa, con evidencia de registro de eventos
+de Windows, no solo inferencia):
+- LastBootUpTime real: 2026-09-20 21:29:28 (reinicio genuino confirmado).
+- Contenedores Docker: los 6 (optifierro-backend/frontend, geovictoria_api/
+  scheduler, ui-rrhh-geovictoria, optifierro-ollama) verificados arriba
+  ~45 segundos despues del boot.
+- Docker Desktop: proceso confirmado corriendo en SessionId=1 (la sesion
+  interactiva real), bajo usuario PROMETHEUS-AI-C\OptiFierro - ya NO
+  huerfano como el 14-09.
+- PRUEBA DEFINITIVA (Windows Security Event Log, evento 4624, con LogonType
+  decodificado):
+  * 21:29:39 (11 segundos post-boot) -> LogonType 2 (Interactivo/consola)
+    para OptiFierro. Esto es el auto-login real, ocurrido automaticamente -
+    ningun humano puede conectarse por RDP en 11 segundos.
+  * 21:31:04 (~1m35s despues) -> LogonType 7 (Desbloqueo), NO un login
+    nuevo - confirma que la reconexion RDP de Montu solo desbloqueo la
+    sesion que el auto-login ya habia creado, en vez de iniciar una sesion
+    aparte.
+- Conclusion: auto-login funciona correctamente, independiente de RDP.
+  Docker Desktop arranca adjunto a una sesion real, visible desde
+  cualquier RDP que se conecte despues.
+
+RESULTADO: A3 CERRADO. El sistema ahora se recupera solo ante cualquier
+reinicio (planificado o no), sin depender de que alguien se conecte
+manualmente primero.
+
+NOTA DE SEGURIDAD, TRANSPARENTE: la contrasena de la cuenta OptiFierro
+queda almacenada en TEXTO PLANO en el registro de Windows
+(HKLM\...\Winlogon\DefaultPassword) - es el mecanismo estandar de Windows
+para auto-login, con la limitacion de seguridad conocida que eso implica
+(cualquiera con acceso administrativo al registro puede leerla). Aceptado
+como tradeoff razonable para este servidor especifico (acceso restringido,
+uso interno). Alternativa mas segura existente pero no aplicada hoy:
+herramienta "Autologon" de Sysinternals (Microsoft), que cifra la
+credencial via LSA en vez de texto plano - queda como mejora futura
+opcional, no urgente.

@@ -1,0 +1,33 @@
+SESION: despliegue B18 + B20 + investigacion B22 + B29 bloqueado (Miaude, 2026-09-15 08:41-08:50)
+Autorizado por Montu: "avanza con lo que mas puedas... asume que NADIE
+esta usando el Sistema (OF)". Trabajo autonomo mientras Montu esta fuera.
+
+ACCIONES:
+- B18: commit fd9e256 (optifierro) - Bolsa de Trabajo usa cuadro OptiSteel
+  para dias futuros, sin fallback a query vieja. Ya estaba desplegado por
+  CCa durante su verificacion (rebuild+up backend). Push confirmado.
+- B20: commit 5e0a3cc (scrap-geovictoria) - FALTA vs turno correspondiente
+  en scraper_geovictoria.py. Rebuild --no-cache + up --force-recreate
+  geovictoria-api por Miaude. Logs limpios.
+- Graphify regenerado y atado a ambos commits: optifierro fd9e256 (909
+  nodos sin cambio de topologia), scrap-geovictoria 5e0a3cc (87 nodos, 151
+  edges, 17 comunidades).
+- B22: investigacion completa, SIN cambios de codigo. Hallazgo clave: el
+  gestor de averias nunca consulta Cubigest (100% manual SQLite) - la
+  discrepancia que vio Montu con EURA 20_2 se explica por falta de
+  auto-refresh en GestorAverias.tsx (sin setInterval), no por
+  desincronizacion de datos. EURA 20_2 confirmada operativa en ambas
+  fuentes ahora mismo.
+- B29: DETENIDO antes de implementar. La premisa de la tarea (sucursal
+  a nivel de ROL) no coincide con el codigo real (el campo
+  sucursal_asignada vive en el USUARIO, a nivel de rol solo existe el
+  permiso booleano ver_multisucursal). Requiere que Montu/Gustavo aclaren
+  cual de las 2 lecturas es la correcta antes de proceder - no se adivino
+  por tocar login/permisos de un sistema en produccion.
+
+PENDIENTE (documentado en pendientes_sistema_planificador.md):
+- B29 bloqueado, pregunta especifica para Montu/Gustavo.
+- Hallazgo B20 fuera de alcance: dias turno=Descanso tambien caen en
+  FALTA (causa distinta, no corregido).
+- Posible mejora futura B22 (no urgente): agregar refetch periodico a
+  GestorAverias.tsx para evitar pantallas con estado viejo.

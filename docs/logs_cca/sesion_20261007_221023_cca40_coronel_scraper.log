@@ -1,0 +1,14 @@
+Committed locally on `fix-coronel-scraper`, no push, no build/deploy — as instructed, that's Miaude's call after review.
+
+## Resumen
+
+**No es un bug de `scraper_optisteel.py`.** Es un bug del lado de Cubigest, específico de CORONEL. Descarté con evidencia las tres hipótesis del encargo (campo oculto extra, VIEWSTATE/EVENTVALIDATION mal manejado, valor de `Cmb_sucursal` desactualizado) — el formulario es idéntico al de CALAMA/SANTIAGO.
+
+Lo que sí encontré, 100% reproducible: la respuesta al click de `Btn_Descarga` para CORONEL es **byte-idéntica** a la página de búsqueda anterior (sin error visible) cuando `Tx_Incio >= hoy-1`, sin importar `Tx_Fin`. Con fechas de inicio más atrás funciona perfecto aunque el rango llegue semanas al futuro. Los mismos rangos no afectan a CALAMA/SANTIAGO. Como el job de producción siempre pide "hoy + 13 días", siempre cae en la zona rota para Coronel — no hay ningún corrimiento de fecha que evite el bug sin perder el propósito (traer el trabajo futuro).
+
+Como la causa vive en el código/BD de Cubigest (fuera de nuestro repo y de mi acceso), no inventé un workaround a ciegas. Sí corregí lo accionable:
+- Docstring de `importar_optisteel.py` (decía "no programado", corrí y confirmé que sí lo está vía `main.py`/`job_importar_optisteel`).
+- Test de regresión + fixture redactado (sin datos de clientes reales) que fija el comportamiento actual: error claro para Coronel, y que `ejecutar_importacion()` no tumba las otras sucursales ni borra el snapshot previo de Coronel.
+- Informe completo en `docs/agentes/CCa40_coronel_scraper_20261008.md` con la matriz de fechas para que Miaude decida el siguiente paso (probablemente escalar a soporte de Cubigest).
+
+Todos los tests (los nuevos y los existentes) pasan. Avísale a Miaude para que regenere el grafo, como pide la tarea.

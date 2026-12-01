@@ -1,0 +1,10 @@
+Informe terminado en `/Users/montu/MontuMS/docs/agentes/CCa30_ola0_qa5_20261005.md`, con secciones D0, D1, D2, D3, D5, D6 y el resumen de 15 líneas.
+
+Hallazgos principales con causa raíz confirmada (no solo hipótesis):
+- **D1**: la regla de adelantar sigue incumplida de forma medible (Cerrillos/Coronel con 842/1631 min-hombre libres y hasta 949 pendientes sin usar).
+- **D2**: el ribete de adelanto es negro (no celeste, comentario del código quedó obsoleto) y probablemente se recorta por `overflow-hidden` en el mismo elemento; el caso "ROP-27/1" es por máquina semi-operativa, no por acero ni adelanto.
+- **D3**: confirmé con evidencia de código que el motor de asignación nunca distingue operador vs. ayudante (esa lógica solo vive en el módulo de jornada), y que la máquina detenida "Linea Corte Coronel" muestra operador por leer una tabla estática (`maquinas_info`) desincronizada del estado real por averías.
+- **D5**: no existe ningún endpoint de versión/build, y la validación de sesión de 8h solo se aplica en Administración/sucursales, nunca en la pantalla principal — por diseño, no por bug puntual.
+- **D6**: la Vista Semanal de Coronel descuadra fuerte contra el informe real de Cubigest (52.048 vs 64.891 kg, distribución diaria distinta) y sigue usando SQL directo a Cubigest, sin migrar al scraper como sí se hizo con el adelanto.
+
+Quedan puntos marcados NO VERIFICADO (tabla completa de operadores en Calama/Cerrillos, "gacuna", causa exacta del descuadre semanal, viabilidad del scraper para el resumen del Cuadro) para que Miaude decida si entran en la Ola 1.

@@ -1,0 +1,26 @@
+SESION: QA 16-09 (parte 2) — get_presencia no respetaba estado real de Geovictoria
+Ejecutor: Miaude directo
+
+Hallazgo: el widget "Asistencia hoy" del sidebar (get_presencia() en
+programacion.py) es un endpoint DISTINTO al que usa Administracion->
+Geovictoria (admin.py, proxy directo a /asistencia/semana). Ambos leen
+la misma fuente de datos, pero get_presencia() re-derivaba el estado con
+su propia heuristica local (_estado_ausente/_es_turno_noche, basada en
+datos de check-in en vivo inexistentes para alguien que aun no entra),
+ignorando el estado ya correcto que el mismo codigo ya traia
+(ausente_estado_map, desde /asistencia/semana - la fuente ya corregida
+ayer en B20/scraper_geovictoria.py).
+
+Fix: _estado_ausente() ahora respeta el estado ya calculado si viene con
+un valor concreto (no vacio, no FALTA), en vez de re-derivar.
+
+Verificacion honesta: el ejemplo puntual que dio Montu (Luciano Caamaño)
+resulto NO ser un caso roto hoy - se verifico su horario real y hoy le
+corresponde turno DIA (08:00-17:00), no noche - su FALTA era correcto.
+El bug de fondo si era real: verificado con turno=noche real (Aaron
+Antillanca, Bastian Millan, Ismael Mena, Edgard Alvarez, y el resto de la
+lista de ausentes de turno noche) -> TURNO NOCHE correctamente (antes
+FALTA). Sin regresion en turno=dia (ausencias reales siguen FALTA).
+
+Commit 7391969, pusheado, backend rebuild+deploy, grafo regenerado (913
+nodos, atado a 7391969).

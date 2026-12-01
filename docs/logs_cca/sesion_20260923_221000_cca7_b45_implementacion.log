@@ -1,0 +1,23 @@
+# Sesion CCa-7 (Miaude/Coordinadora) - 2026-09-23 (~22:10)
+
+**Tarea:** B45 FP-LC fuera del SPP en worktree aparte
+**Lanzado por:** Miaude (ventana Coordinadora) con `nohup claude --model sonnet -p` desde el Mac Studio; accesos a TO por SSH (alias `TO`).
+**Nota de fidelidad:** el encargo exigia que la salida por stdout fuera solo un RESUMEN; el detalle completo (evidencia, consultas, arnes) esta en el informe citado en la bitacora (`docs/agentes/`). Este archivo conserva la salida capturada, no un transcript completo de terminal.
+**Bitacora:** `bitacora_accesos_torres_ocaranza.md`, entrada 2026-09-23.
+
+## Salida capturada
+```
+**RESUMEN (B45 — FP-LC fuera del SPP, worktree `optifierro_b45`, base 8604d50):**
+
+- Archivos tocados (`git diff --stat` vs 8604d50): `backend/main.py` +6/-1, `backend/motor_v2.py` +29/-5 (neto: helper `es_despacho_directo`, constante `MAQUINAS_FICTICIAS`, FP-LC fuera de `MAQUINAS_ACTIVAS`), `backend/routers/maquinas.py` +7/-2, `backend/routers/programacion.py` +33/-3. Total 64 líneas.
+- Checkout principal (B16): **intacto**, no tocado (verificado antes/después; su HEAD avanzó de 8604d50→bb0c194 por commits del otro CCa, ajeno a mí).
+- Resultados arnés: (a) py_compile PASA. (b) helper 8/8 casos límite PASA. (c) universo real Cerrillos hoy: 0 FP-LC pendientes (esperado, volumen bajo — ver CCa-6). (d) Motor sintético: tareas no-FP-LC idénticas antes/después, tarea FP-LC desaparece — PASA. (e) 2 planes guardados reales con FP-LC (23-09 y 21-09): eventos/recursos FP-LC = 0 tras el filtro, resto de tareas exacto — PASA. (f) reasignación manual rechazada por código (no probado vía request real) — PASA. (g) Graphify: filtro único cubre además `compromisos_semanales` y proyección semanal.
+- Etiquetas excluidas hoy: 0 (no había FP-LC pendiente en el momento de la corrida; prueba real la hará el log INFO cuando aparezcan).
+- Riesgos: no se probó vía HTTP/uvicorn real, solo llamadas directas a las funciones; Cubigest `tiempos_maquina.py` no verificado (fuera de mandato).
+- Frontend: **no tocado** — todo el filtrado quedó en backend (main.py, maquinas.py, programacion.py).
+- Entregables: parche en `/Users/montu/MontuMS/docs/agentes/diffs/B45_diff_20260923.patch`, informe en `/Users/montu/MontuMS/docs/agentes/CCa7_b45_implementacion_20260923.md`.
+
+```
+
+## Cierre
+Ver informe y entrada de bitacora 2026-09-23.

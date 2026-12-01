@@ -1,0 +1,34 @@
+SESION: QA 16-09 — 2 bugs reales corregidos (jornada 16:45 + clasificacion operador/ayudante)
+Ejecutor: Miaude directo (investigacion + fix + verificacion + commit/push/deploy)
+
+BUG 1 — motor_v2.py L102: default_fin hardcodeado "17:45" en vez de "16:45"
+(Prioridad 2 fallback de _get_config_turno). Confirmado con logs REALES de
+la corrida automatica de hoy 08:10 (docker logs --since/--until): el
+bloque de auto-reparto tuvo que caer a este fallback preexistente en algun
+punto de la ejecucion. Se descarto la hipotesis inicial de condicion de
+carrera con Geovictoria (turnos_programados ya tenia datos correctos desde
+las 07:50, con una hora de margen). No se pudo determinar con 100% de
+certeza el trigger exacto de por que cayo al fallback esa corrida
+especifica, pero el fix (16:45 correcto) es valido independiente del
+trigger. Verificado post-fix: /generar real para Cerrillos/Calama/Coronel
+hoy -> hora_fin_turno=16:45 en las 3 plantas (antes 17:45 en al menos
+Cerrillos).
+
+BUG 2 — routers/jornada.py: _es_ayudante() clasificaba TODO lo que no
+matcheara "ayte"/"ayudante" como "operador" por defecto. Cristian Escalona
+(Coronel, cargo real "Mecanico Junior" segun Geovictoria) aparecia como
+operador en "Personal presente hoy". Nueva funcion _es_operador() con
+lista blanca ("operador" en cargo, sin ser ayudante) - excluye Mecanico,
+Supervisor, Prevencionista de Riesgo, Asistente Logistica, Administrativo
+de Despacho, Sin Cargo (cargos reales encontrados en las 3 plantas, 30
+dias). Verificado: /api/personal-disponible?sucursal_id=14 ya no incluye
+a Escalona en ninguna lista.
+
+ROSTER CORONEL (punto 1 de Montu): re-verificado con query fresca de 30
+dias contra Geovictoria - SIN CAMBIOS respecto a la reconciliacion de
+ayer (mismos 11 nombres, mismos cargos, mismos dias de presencia). El
+roster ya estaba correcto, la instruccion de Montu de "sacar a los que ya
+no aparecen" ya estaba aplicada (hacuna/gacuna sin habilitar desde ayer).
+
+Commit a66d331, pusheado. Rebuild --no-cache + up backend. Grafo
+regenerado y atado (913 nodos, 68 comunidades).

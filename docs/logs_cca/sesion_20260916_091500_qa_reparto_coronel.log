@@ -1,0 +1,28 @@
+SESION: QA 16-09 — doble-clic reparto + diagnostico operadores Coronel
+Ejecutor: CCa (investigacion+fix Tarea A, investigacion Tarea B) + Miaude
+(verificacion diff, commit/push/deploy Tarea A)
+
+TAREA A — CERRADA Y DESPLEGADA. Commit 05d5218. Causa raiz: onClick/
+onDoubleClick sobre el mismo bloque, el click simple abria el modal de
+detalle (fixed inset-0) antes de que el navegador pudiera completar el
+dblclick - el 2do click caia en el backdrop del modal, nunca llegaba el
+dblclick real a RepartoModal. Fix: debounce de 250ms en onClick (mismo
+patron que ya existia para el hover, 80ms). tsc -b limpio. Build+deploy
+frontend, HTTP 200 verificado. Grafo regenerado (911 nodos, atado a
+05d5218). Sin prueba visual real en navegador (queda pendiente que Montu
+la confirme el).
+
+TAREA B — SOLO INVESTIGACION, sin cambios de codigo ni datos. Hallazgo
+clave: los 6 usernames que dio Remiz (curra, murra, kgallegos, agarcia,
+hacuna, gacuna) YA EXISTEN en operadores_matriz (sucursal_id=14) con
+nombre real completo - no falta crear ninguno. Lo que falta: agarcia,
+hacuna y gacuna tienen las 9 columnas de maquina de Coronel en 0 (sin
+ninguna competencia cargada), por eso el endpoint los excluye del Gestor
+de Operadores (filtra por al menos 1 columna>0). Ademas se encontraron 3
+operadores extra en la tabla (cescalona, ddiaz, elara) que NO estaban en
+la lista de Remiz, tambien con 0 competencias - sin decidir si cargarlos
+o limpiarlos, pendiente de Montu/Remiz.
+
+Pendiente real: Montu debe preguntarle a Remiz que maquina(s) especifica(s)
+opera cada uno de agarcia/hacuna/gacuna (y aclarar el estado de
+cescalona/ddiaz/elara) antes de que se pueda escribir cualquier UPDATE.

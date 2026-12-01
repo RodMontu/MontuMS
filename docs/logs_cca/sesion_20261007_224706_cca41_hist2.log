@@ -1,0 +1,13 @@
+Git status limpio salvo los tres archivos esperados. Resumen para confirmar antes de commitear.
+
+He completado la verificación de punta a punta de CCa-41 en el worktree `fix-historial-gris`. Hallazgos:
+
+- **Verificación en vivo** (3 plantas, hoy + 2-3 días pasados, cruzado contra Cubigest): sin faltantes detectables en la muestra puntual, pero esto no descarta la brecha de abajo (es una condición de carrera angosta, no algo visible en una foto fija).
+- **Brecha real confirmada (2.a)**: el scheduler automático (`_job_dia`/`_job_noche`, 08:10/20:10) purga TODOS los eventos de la sucursal de `global_eventos` sin filtrar por fecha, y el job periódico de 30 min no tiene una pasada final antes de ese wipe — una confirmación de Cubigest que llegue en esa ventana se pierde para siempre en el historial.
+- **2.b (turno noche/medianoche)**: sin brecha, fecha fija correctamente en origen.
+- **2.c (día pasado, drag/drop)**: sin brecha, el bloqueo depende solo de `estado`, no de la fecha.
+- **2.d (cajita-viaje mixta)**: confirmado que coincide con lo documentado ("al menos la primera etiqueta del grupo").
+
+Corregí solo 2.a con un bloque mínimo en `backend/main.py` (llamada extra a la función existente antes del wipe), agregué 4 tests nuevos (`test_historial_gris_rollover.py`), y corrí 34 tests (incluyendo las suites existentes) en un contenedor descartable sin tocar el contenedor real — todo OK. El informe completo está en `docs/agentes/CCa41_historial_gris_20261008.md` dentro del worktree.
+
+¿Confirmás que haga el commit local (sin push, sin build/deploy) de estos 3 archivos?

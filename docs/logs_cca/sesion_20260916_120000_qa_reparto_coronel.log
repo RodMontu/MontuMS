@@ -1,0 +1,68 @@
+Sesion CCa — 2026-09-16
+Tarea: QA doble-clic reparto manual (Optifierro-V2) + diagnostico operadores Coronel
+Autorizado por: Montu. Dos tareas independientes.
+
+=== TAREA A — doble-clic RepartoModal no visible ===
+Repo: TO:/c/Users/OptiFierro/Desktop/optifierro (rama actual del repo, sin cambiar de rama)
+Archivo: frontend/src/components/domain/GestorProgramacion.tsx
+
+Investigacion:
+- Confirmado via grep que onDoubleClick sigue presente (linea ~446) y
+  conectado a onOpenReparto -> abrirReparto -> setRepartoState -> RepartoModal.
+  Prop chain intacta desde DraggableTimelineEvent -> DroppableMachine (unica
+  instancia, linea 2068) -> abrirReparto (linea 864).
+- explotarEventosReparto (commit 5627e98, FIX3) no rompe el binding: ambos
+  bloques explotados renderizan el mismo componente con el mismo handler.
+- B30/B31 (commit 9e3f116) no toco esta seccion.
+- Revisado el commit original 3e2112a (git show): el conflicto onClick/
+  onDoubleClick sobre el mismo <div> ya existia desde ese commit, no es
+  regresion de los cambios posteriores.
+- Causa raiz real: onClick (abre modal de detalle fixed inset-0 z-[100],
+  comentario "MODAL / POPOVER DE TAREAS (CLIC)") se dispara en el primer
+  click de cualquier intento de doble-clic, tapando el bloque antes de que
+  el navegador pueda registrar el segundo click sobre el mismo nodo -> el
+  dblclick nativo nunca se completa.
+
+Fix aplicado (protocolo /tmp + scp seguido, sin editar directo en remoto):
+- Descargado archivo a /tmp/reparto_fix/GestorProgramacion.tsx via
+  ssh TO "cat ..." (scp con paths /c/... fallo, se uso ssh cat en su lugar).
+- Patch python local: agrega clickTimer (useRef) + demora 250ms en onClick,
+  cancelable por onDoubleClick.
+- Subido de vuelta con ssh TO "cat > archivo" (mismo motivo que scp).
+- git diff --stat en TO: 1 archivo, +15/-2.
+
+Verificacion:
+- npx tsc -b (en TO, dentro de frontend/): limpio, sin errores.
+- NO se levanto el frontend en navegador para prueba de interaccion real
+  (no se hizo build/deploy de docker). Pendiente de que Montu/Miaude decidan
+  cuando reconstruir con `docker compose build --no-cache && up -d`.
+- NO se hizo git commit ni push (instruccion explicita: Miaude revisa diff
+  primero).
+
+=== TAREA B — operadores Coronel (sucursal_id=14) ===
+- Confirmado que "operadores" viven en tabla operadores_matriz de la DB
+  PROPIA de la app (backend/optifierro_v2.db, SQLite) -- NO es Cubigest,
+  por lo tanto NO aplican las reglas de acceso solo-lectura/VPN a Cubigest
+  para esta tarea (no se toco esa DB en ningun momento).
+- Query directa (solo SELECT) sobre optifierro_v2.db en TO via python
+  sqlite3, ejecutada dentro del propio TO por SSH.
+- Resultado: los 6 usernames de Remiz (curra, murra, kgallegos, agarcia,
+  hacuna, gacuna) YA EXISTEN todos como filas en operadores_matriz con
+  sucursal_id=14 y nombre real correcto. Ninguno hay que crear desde cero.
+- De esos 6: curra, murra, kgallegos tienen >=1 columna de maquina en 1
+  (por eso aparecen en el Gestor). agarcia, hacuna, gacuna tienen las 9
+  columnas de maquina de Coronel en 0 (por eso NO aparecen).
+- Ademas hay otros 3 operadores en la tabla para sucursal 14 que Remiz no
+  menciono (cescalona, ddiaz, elara), tambien con todas las columnas en 0.
+- Causa exacta confirmada en backend/routers/operadores.py ->
+  obtener_operadores(): filtra con WHERE sucursal_id = ? AND (col1>0 OR
+  col2>0 OR ...) sobre las columnas de maquina de esa sucursal, por lo que
+  cualquier fila con todo en 0 queda excluida del listado.
+- NO se escribio nada en la base (0 INSERT/UPDATE/DELETE ejecutados). Falta
+  que Remiz/Montu digan que maquina(s) especifica opera cada uno de
+  agarcia/hacuna/gacuna antes de cargar competencias.
+
+Resultado completo (ambas tareas) en:
+/tmp/resultado_qa_reparto_coronel.md
+
+Sin incidentes bloqueantes. Ninguna tarea requirio mas de 2-3 intentos.

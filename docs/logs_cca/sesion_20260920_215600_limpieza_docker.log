@@ -1,0 +1,33 @@
+SESION: Limpieza de contenedores/imagenes/volumenes huerfanos en TO
+Fecha: 2026-09-20, 21:56 (hora Chile)
+Ejecutor: Miaude, autorizado explicitamente por Montu tras revisar hallazgos
+
+HALLAZGO (Montu, via Docker Desktop): 2 contenedores detenidos ademas de
+los 6 reales de produccion.
+
+INVESTIGACION (docker inspect, antes de tocar nada):
+- optifierro_v2: creado 2026-03-04, imagen optifierro:fase1, comando
+  "streamlit run app.py --server.port=8503" - confirmado como el
+  prototipo temprano en Streamlit, ya documentado como ABANDONADO en
+  HARNESS.md FP-010 (worktree roto de marzo 2026, previo a la arquitectura
+  actual FastAPI+React). 4 volumenes propios (docs, /app/data, docs_ms,
+  out_opti).
+- nervous_einstein: creado 2026-03-26, imagen sin tag (solo hash sha256),
+  comando "npm run build" - contenedor suelto de una prueba de build
+  puntual de esa misma epoca, sin mounts, sin proposito actual.
+
+Ninguno referenciado por ningun docker-compose.yml real en uso hoy.
+
+ACCIONES (confirmadas por Montu antes de ejecutar):
+1. docker rm nervous_einstein optifierro_v2
+2. docker rmi optifierro:fase1 58043325cd72 (imagen sin tag de nervous_einstein)
+   -> 5 capas de imagen eliminadas en total
+3. Verificado que ningun otro contenedor (docker ps -a --filter volume=...)
+   referenciaba los 4 volumenes de optifierro_v2 antes de tocarlos
+4. docker volume rm de los 4 volumenes huerfanos confirmados
+
+VERIFICACION FINAL: docker ps -a muestra exactamente los 6 contenedores
+reales de produccion (optifierro-backend/frontend, geovictoria_api/
+scheduler, ui-rrhh-geovictoria, optifierro-ollama), Up 28 minutos, sin
+nada mas. Limpieza completa, sin riesgo para produccion (contenedores
+sin actividad desde 6-7 meses atras, no compose-managed).

@@ -1,0 +1,61 @@
+SESION CCa — B24+B25: Turno A/B (dia/noche) Calama y Coronel = formato Cerrillos
+Fecha: 2026-09-14 21:44:14
+Proyecto: Optifierro-V2 (TO, /c/Users/OptiFierro/Desktop/optifierro)
+Tipo: Investigacion (sin cambios de codigo, sin cambios de datos)
+
+INSTRUCCION ORIGINAL
+Cerrillos ya muestra "operador habitual" separado en Turno A / Turno B (rotan
+semana por medio, no dia/noche fijo) en Gestor de Maquinas > Maestros y en
+Gestor de Operadores. Calama y Coronel no muestran esta distincion. Objetivo:
+mismo formato en las 3 plantas; Calama/Coronel quedan todos "Turno A" por ahora
+(estructura debe soportar Turno B a futuro).
+
+PASOS EJECUTADOS
+1. grep en backend/frontend por turno_a|turno_b|operador_habitual|turno_actual
+   -> archivos relevantes: backend/routers/maquinas.py, backend/routers/operadores.py,
+      backend/routers/programacion.py, frontend GestorMaquinas.tsx,
+      GestorOperadores.tsx, Administracion.tsx.
+2. Lectura completa backend/routers/maquinas.py (endpoint GET /api/maquinas y
+   PUT /api/maquinas/maestro/{id}).
+3. Query directa a optifierro_v2.db (via python sqlite3, ejecutado desde TO)
+   confirmando schema:
+   - operadores_matriz.turno existe para sucursal_id 1 (Calama), 10 (Cerrillos),
+     14 (Coronel) por igual -> columna GENERICA, no exclusiva de Cerrillos.
+     Conteos: Calama 7 dia/8 NULL; Coronel 3 dia/6 NULL; Cerrillos 16 dia/12
+     noche/14 NULL.
+   - maquinas_info.Operador_Habitual_Noche tambien existe para las 3 sucursales
+     (columna generica).
+4. Lectura frontend/src/constants.ts -> SUCURSAL_MAP confirma ids (1=Calama,
+   10=Cerrillos, 14=Coronel).
+5. Lectura GestorOperadores.tsx completo (badge Turno A/B, fetch turno-habitual).
+6. Lectura GestorMaquinas.tsx (columnas Operador Turno A/B vs Operador Habitual).
+7. Lectura fragmentos Administracion.tsx (turno A/B ahi es de asistencia
+   Geovictoria, feature distinta, fuera de alcance).
+
+HALLAZGO CLAVE
+El schema YA es generico (turno column existe para las 3 plantas, con datos
+parciales ya cargados en Calama/Coronel). El bloqueo real es codigo hardcodeado
+a sucursal_id == "10" / "1","14" en 3 lugares:
+- backend/routers/maquinas.py (~L95-97): fuerza operador_noche = "Sin datos"
+  para sucursal in ("1","14") pisando cualquier valor real en la BD.
+- frontend GestorMaquinas.tsx (~L126-131 y logica de fila): columnas Turno A/B
+  solo si sucursal === '10'; resto muestra 1 columna "Operador Habitual".
+- frontend GestorOperadores.tsx (~L48, ~L130): fetch de turno-habitual y calculo
+  de badge turnoOp solo corren si sucursal === '10'; comentario explicito en
+  JSX "Badge turno — solo Cerrillos".
+
+CLASIFICACION: PASO 2B (requiere cambio de codigo, no es solo poblar datos).
+Poblar datos sin tocar el codigo no tendria efecto visible: el backend
+sobreescribe a "Sin datos" y el frontend no renderiza el badge/columnas para
+Calama/Coronel de todas formas.
+
+ACCION TOMADA
+Ninguna modificacion de codigo ni de datos. Reporte completo con los 3 puntos
+exactos a cambiar (1 backend + 2 frontend) escrito en
+/tmp/resultado_b24_b25.md para que Miaude lo lleve a Montu antes de proceder
+con el Tier 2.
+
+GRAPHIFY (AR-008): no aplica, no se toco codigo.
+GIT: sin commits, sin push (no hubo cambios).
+
+RESULTADO: /tmp/resultado_b24_b25.md

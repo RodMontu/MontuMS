@@ -1,0 +1,32 @@
+SESION: verificacion_conexion_cubigest_ssl
+FECHA: 2026-09-13 00:24 (hora Chile)
+EJECUTOR: Miaude (directo, via Desktop Commander) — NO CCa, tras 2 rechazos
+de instancias de CCa que no pudieron verificar la autorizacion/entorno
+(quedo registrado en la conversacion de esa noche, no se forzo su ejecucion).
+AUTORIZADO POR: Montu, instruccion directa en chat.
+
+MOTIVO: cerrar el diagnostico de un error SSL/ODBC Driver 18 visto durante
+una investigacion de B1 esa misma noche. Diagnostico previo (CCa, solo
+lectura, sin tocar codigo) determino que database_cubigest.py ya tiene el
+fix correcto (openssl_legacy.cnf + Encrypt=no + TrustServerCertificate=yes)
+y que el error probablemente vino de un contenedor anterior al ultimo
+rebuild. Esta sesion confirma con una llamada real de produccion.
+
+ACCION: UNA request real, acotada, de solo lectura:
+  GET http://localhost:8001/api/materias_primas?sucursal=10
+  (endpoint real del backend que consulta Cubigest en vivo: stock de
+  bodega, OC INFORMAT, comprometido, OC ADQORD - 4 consultas SELECT,
+  ninguna de escritura)
+
+RESULTADO:
+  HTTP 200, tiempo de respuesta real: 0.803s (sin senal de sobrecarga)
+  Respuesta con datos reales y vivos de Cubigest (ej. codigo 1B63N25X07,
+  stock_cubigest=20740.0), no cache vacia ni fallback.
+  Logs del contenedor optifierro-backend confirman 2x
+  "GET /api/materias_primas?sucursal=10 HTTP/1.1 200 OK" sin errores.
+
+CONCLUSION: conexion SSL/ODBC Driver 18 -> Cubigest funcionando
+correctamente en produccion. El error visto antes en la noche corresponde
+a un contenedor/imagen anterior al rebuild de hoy, ya resuelto.
+
+Sin cambios de codigo. Sin escritura a Cubigest. Sesion cerrada.

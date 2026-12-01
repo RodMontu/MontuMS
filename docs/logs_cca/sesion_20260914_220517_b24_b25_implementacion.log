@@ -1,0 +1,163 @@
+SESION CCa — B24+B25: Implementacion Turno A/B (dia/noche) Calama y Coronel = formato Cerrillos
+Fecha: 2026-09-14 22:05:17
+Proyecto: Optifierro-V2 (TO, /c/Users/OptiFierro/Desktop/optifierro)
+Tipo: Implementacion Tier 2 (autorizada por Montu tras revisar diagnostico previo
+      sesion_20260914_214414_b24_b25_turno_ab.log)
+
+CONTEXTO
+Analisis de grafo (AR-008, blast radius) ya realizado por Miaude directamente
+sobre graph.json antes de esta sesion (imports esperados confirmados: App.tsx ->
+GestorMaquinas/GestorOperadores, main.py -> router maquinas). No se repitio.
+
+CAMBIOS DE CODIGO APLICADOS (edicion remota: fetch via ssh cat > /tmp,
+editado localmente, push via ssh cat > archivo remoto — sin scp por
+incompatibilidad de paths mingw/Windows)
+
+1. backend/routers/maquinas.py (~L94-99):
+   Eliminado el bloque hardcodeado:
+     if str(sucursal) in ("1", "14"):
+         next_r["operador_noche"] = "Sin datos"
+   El "elif sucursal == '10'" paso a "if sucursal == '10'". Ahora
+   operador_noche pasa con el valor real de Operador_Habitual_Noche para
+   todas las sucursales. Bloque B2 (Geovictoria, solo sucursal 10) intacto,
+   no tocado.
+
+2. frontend/src/components/domain/GestorMaquinas.tsx (~L125-131, ~L162-210):
+   Columnas "Operador Turno A" / "Operador Turno B" ahora se renderizan
+   siempre (se elimino la condicion sucursal === '10' del header y del
+   cuerpo de tabla). Eliminada la rama alternativa de "Operador Habitual"
+   unica.
+
+3. frontend/src/components/domain/GestorOperadores.tsx:
+   - L48: removido `if (sucursal !== '10') { setTurnoFallbackMap({}); return; }`.
+     Fetch a /api/operadores/turno-habitual ahora usa sucursal_id dinamico
+     (antes hardcodeado a 10).
+   - L128-130: turnoOp ahora se calcula con normalizarTurnoOperador para
+     cualquier sucursal (antes solo si sucursal === '10').
+   - Removido comentario "Badge turno — solo Cerrillos".
+
+VERIFICACION DE CODIGO
+- python -m py_compile backend/routers/maquinas.py -> OK
+- npx tsc -b (frontend) -> exit 0, sin errores
+- Diff real en TO revisado linea por linea antes y despues del push
+  (git diff mostro exactamente los cambios esperados, 3 archivos).
+
+DATOS (Paso 4, ejecutado DESPUES de verificar 1-3)
+- SELECT previo: sucursal_id=1 -> 8 filas turno IS NULL (7 ya en 'dia');
+  sucursal_id=14 -> 6 filas turno IS NULL (3 ya en 'dia'). Cerrillos (10)
+  no tocado: 16 'dia' / 12 'noche' / 14 NULL sin cambios.
+- UPDATE operadores_matriz SET turno='dia' WHERE sucursal_id IN (1,14)
+  AND turno IS NULL -> 14 filas afectadas (8 en sucursal 1 + 6 en sucursal 14).
+- Verificacion post-UPDATE: sucursal_id=1 -> 15 filas 'dia', 0 NULL.
+  sucursal_id=14 -> 9 filas 'dia', 0 NULL. Cerrillos sin cambios (confirmado
+  mismo conteo antes/despues: 16/12/14).
+  No se toco ninguna fila con turno ya en 'dia' o 'noche' explicito.
+  DB: backend/optifierro_v2.db (ruta real usada por el backend; existe
+  tambien un optifierro_v2.db obsoleto en la raiz del repo sin la tabla
+  operadores_matriz — no confundir).
+
+PRUEBA REAL DE ENDPOINTS
+Docker Desktop no estaba corriendo en TO (daemon no accesible via npipe).
+Levantar el stack completo (docker compose build --no-cache && up -d)
+es una accion de despliegue a produccion no solicitada explicitamente en
+esta tarea, asi que NO se ejecuto. En su lugar se probo la app in-process
+con starlette.testclient.TestClient sobre backend/main.py (mismo codigo,
+misma DB real, sin tocar Docker/produccion). Se instalo beautifulsoup4
+(dependencia declarada en requirements.txt pero faltante en el venv de
+Windows) solo para poder importar main.py.
+
+- GET /api/operadores/turno-habitual?sucursal_id=1  -> 200, []
+- GET /api/operadores/turno-habitual?sucursal_id=14 -> 200, []
+- GET /api/operadores/turno-habitual?sucursal_id=10 -> 200, lista con
+  turno_habitual poblado (ldonoso:A, asaravia:A, clagos:A, ...) — SIN
+  REGRESION, funciona igual que antes.
+
+  HALLAZGO (fuera del alcance de esta tarea, no corregido):
+  backend/routers/operadores.py L24-31 tiene "if sucursal_id != 10:
+  return []" hardcodeado en este endpoint especifico. No estaba en la
+  lista de "cambios exactos" de esta tarea y no se modifico. Efecto
+  practico: el fallback (turnoFallbackMap) queda vacio para sucursal 1/14,
+  PERO el path principal del badge (turnoOp = normalizarTurnoOperador(
+  row.turno) desde /api/operadores, que SI trae el dato real de
+  operadores_matriz.turno) funciona correctamente para las 3 sucursales,
+  confirmado abajo. Reportar a Miaude/Montu si se quiere el fallback
+  tambien generico.
+
+- GET /api/operadores?sucursal=1  -> filas con "turno": "dia" (post-UPDATE)
+- GET /api/operadores?sucursal=14 -> filas con "turno": "dia" (post-UPDATE)
+- GET /api/operadores?sucursal=10 -> filas con "turno": "A"/"B" sin cambios
+  (normalizarTurnoOperador mapea 'dia'->'A', 'noche'->'B', ya lo hacia asi
+  para Cerrillos; para Calama/Coronel el valor crudo es 'dia' y se
+  normaliza igual a 'A', consistente con el objetivo original: "Calama/
+  Coronel quedan todos Turno A por ahora").
+
+- GET /api/maquinas?sucursal=1  -> 200, operador_noche ya NO se fuerza a
+  "Sin datos" por codigo.
+- GET /api/maquinas?sucursal=14 -> 200, idem.
+- GET /api/maquinas?sucursal=10 -> 200, sin cambios (nombres reales de
+  operador_noche via Geovictoria, igual que antes).
+
+  HALLAZGO DE DATOS (no corregido, fuera de alcance de los 4 puntos
+  autorizados): varias filas de maquinas_info para sucursal 1 y 14 tienen
+  el valor LITERAL "Sin datos" grabado en la columna Operador_Habitual_Noche
+  (ej. sucursal 1: Carro de Corte, EURA 20_2; sucursal 14: Cortadora Manual,
+  Curvadora 1, Curvadora 2, Dobladora 2, ESTRIBADORA TJK 1, Linea Corte
+  Coronel). Esto NO es causado por el codigo actual (el override se
+  elimino) sino que ya estaba persistido en la BD, probablemente grabado
+  por guardados previos desde el formulario mientras el hardcode mostraba
+  ese texto en el campo editable. El codigo ahora refleja fielmente lo que
+  hay en la BD; limpiar esos valores requeriria una decision/UPDATE
+  adicional NO autorizado en esta tarea — no se toco. Reportar a Montu/
+  Miaude para decidir si se limpia.
+
+NO SE TOCO
+- Administracion.tsx (fuera de alcance, feature distinta, confirmado en
+  diagnostico previo).
+- backend/routers/operadores.py (hallazgo reportado arriba, no autorizado).
+- Datos de maquinas_info.Operador_Habitual_Noche (hallazgo reportado
+  arriba, no autorizado).
+
+GRAPHIFY (AR-008)
+Grafo regenerado en ~/graphify-workspace/optifierro (Mac Studio) despues
+de sincronizar los 3 archivos modificados (con normalizacion CRLF->LF,
+ver nota tecnica abajo). `graphify update .` -> 904 nodes, 1432 edges,
+66 communities. GRAPH_REPORT.md reporta "Built from commit: e42e6a28"
+(HEAD real de TO, ya que no hubo commit nuevo — los cambios quedan como
+diff de working tree segun instruccion explicita de no commitear). Se
+debe volver a correr `graphify update .` cuando Miaude cree el commit
+real, porque el hash de commit cambiara.
+
+NOTA TECNICA: al traer los 3 archivos editados desde TO via
+`ssh TO "cat archivo"` hacia el Mac, el pipe agrego CRLF a lineas que en
+el blob git son LF, lo que inflaba el diff local a cientos de lineas
+"cambiadas" por ruido de fin de linea. Se verifico con `git show HEAD:...`
+en ambos lados (TO y copia local de graphify) que el HEAD es identico
+(diff 0), y se confirmo con `git diff --stat` DIRECTO EN TO que el cambio
+real es minimo (6 / 22 / 8 lineas). Se normalizo (tr -d '\r') antes de
+correr graphify para evitar contaminar el grafo con ruido.
+
+GIT
+Sin commit, sin push — Miaude revisa diff primero (instruccion explicita).
+git status en TO muestra los 3 archivos modificados listos para review,
+mas trabajo preexistente no relacionado (Administracion.tsx modificado
+por otra sesion, archivos untracked de kgshora) que NO se toco ni se
+incluyo.
+
+RESULTADO: /tmp/resultado_b24_b25_implementacion.md
+
+
+---
+ACTUALIZACIÓN (Miaude, ~22:15): 
+- Commiteado y pusheado: a9c4809 (diff verificado acotado a los 3 archivos:
+  6/22/8 líneas). Grafo regenerado y atado a a9c4809.
+- INCIDENTE DETECTADO Y RESUELTO: Docker Desktop no estaba corriendo en TO
+  al momento de la verificación de CCa. Confirmado independientemente,
+  reiniciado remotamente (Start-Process Docker Desktop.exe vía PowerShell/
+  SSH). Los 6 contenedores levantaron solos en ~22s (restart: unless-stopped).
+  Verificado backend+frontend HTTP 200 post-recuperación. Causa raíz de por
+  qué Docker se detuvo: DESCONOCIDA, no investigada — el despliegue anterior
+  de la misma noche (~21:40) sí había funcionado y sido verificado. Queda
+  pendiente de seguimiento si se repite.
+- Código de B24/B25 (commit a9c4809) queda SIN REBUILD todavía — el dato
+  (turno poblado) ya está vivo porque viene de SQLite directo, pero el
+  cambio de UI/backend recién se ve tras un rebuild.

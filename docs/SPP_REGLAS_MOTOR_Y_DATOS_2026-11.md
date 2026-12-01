@@ -1,0 +1,88 @@
+# SPP — Reglas del Motor, presencia, cajitas, indicadores y datos (Ola 1, noviembre 2026)
+
+Estado: VIGENTE desde el deploy del 15-11-2026 (merge `cd2de67`, rama `cajita-viaje-deploy`). Origen: minutas de Calama, Coronel y Cerrillos (04/05-nov) y dictado de Montu (14-nov). Código: `backend/motor_v2.py`, `backend/routers/programacion.py`, `backend/routers/maquinas.py`, `backend/routers/jornada.py`. Complementa a `MAPA_DECISIONES_SPP.md` (filas ASG-05 y ASG-15..ASG-23, GAN2-01/02). Nota: la purga de historial del 15-11 cambió todos los hashes anteriores; `b8a0e97` ya no existe en el remoto.
+
+## 1. Reglas operativas vigentes del Motor
+Aplican a las 3 plantas (Calama, Cerrillos, Coronel) salvo que Montu diga lo contrario.
+
+1. **Setup por cambio de diámetro: 25 minutos fijos** (antes 15). Es la constante `SETUP_CAMBIO_DIAMETRO_MIN`, usada en el trabajo normal y en el adelanto.
+2. **Diámetro estable.** Cada máquina mantiene un diámetro durante la jornada. Solo cambia si se agota o si lo exige una orden ATRASADA o CRÍTICA; tras el cambio urgente, la máquina continúa con su diámetro. Ejemplo de prueba: la secuencia 10-12-10-12 pasa a 10-10-12-12 (un cambio en vez de tres).
+3. **Operador estable.** Un operador atiende una máquina por jornada. Si la máquina tiene Maestro (pestaña Maestros del Gestor de Máquinas, columnas `Operador_Habitual` y `Operador_Habitual_Noche` de `maquinas_info`), va el Maestro presente y competente. Si el campo está en blanco, rige la rotación día a día: no se repite la máquina del día hábil anterior, del mismo turno, si hay otra apta. Las competencias (`operadores_matriz`) y la presencia mandan siempre. El Maestro se puede guardar como username o como nombre completo; el Motor resuelve ambos.
+4. **Coronel sin Maestros.** Decisión de Montu: rotación diaria (política de Nelson). El 15-11 se dejaron en NULL los habituales de 9 máquinas de Coronel; Remiz puede asignar Maestros desde el Gestor si lo decide. Calama y Cerrillos mantienen Maestros.
+5. **Corte primero.** En acero grueso la máquina de corte es el cuello de botella, así que su operador se dota antes que el resto (`DOTAR_CORTE_PRIMERO=True`). Queda pendiente validar con datos de producción si el operador de corte debe quedar fijo toda la jornada.
+6. **Jerarquía de carga: atrasados → día en curso → adelantados.** Los adelantados solo entran con la capacidad remanente de la máquina (holgura ≥30 min tras su última tarea del día, fechas +1 a +12 días). El orden ya existía; ahora tiene pruebas.
+7. **Corte previo.** En la máquina de corte, primero lo que lleva doblado o curvado posterior; las barras rectas (solo corte) van al final. Un atrasado recto no se posterga, porque manda la jerarquía.
+8. **Adelanto sin duplicados.** El adelanto excluye las etiquetas que el Motor ya programó en el mismo turno. Antes repetía los kilos completos de la etiqueta (tarea `_p1` más tarea `ADEL-…`), hasta 23,5 % de la carga de un turno (Coronel 12-nov: 7.791 de 33.154 kg). Con la corrección, los duplicados en el banco son 0.
+9. **Adelanto y operador.** El adelanto conserva el comportamiento anterior (`ADELANTO_OPERADOR_ESTABLE=False`): un operador puede cubrir dos máquinas vacías en secuencia. Hay un test existente (caso RCA Coronel 14-10) que lo exige; hacerlo estable requiere decidir y actualizar ese test.
+10. **Riesgo conocido.** Con pocos operadores presentes, el modelo «uno por máquina» deja más etiquetas en la bolsa `sin_operador` que antes. La asignación manual (`jornada_asignacion_manual`) sigue pisando al Motor.
+
+Resultados del banco de pruebas (5 días hábiles, 9–13 nov, replay): cambios de diámetro −33 %, −45 % y −53 % (Calama, Cerrillos, Coronel); cambios de operador por máquina de 33 a 0,6 en Calama, de 30 a 1,9 en Cerrillos y de 31 a 7,8 en Coronel; máquinas por operador de 2,2–4,3 a 1,3–2,5.
+
+### Ruteo de formas sin historia (diseño, aún sin código)
+La especificación `SPEC_MOTOR_RUTA_FORMAS_NUEVAS.md` define cómo inferir la ruta de una forma sin historia a partir de su geometría (`DetalleForma`: `a..j` tramos rectos, `k..n` radios de curvatura). Regla v1 para acero grueso: un tramo sin radio → solo corte; más de un tramo → corte y dobladora; un tramo con radio → corte y curvadora. Queda detrás del flag `SPP_RUTA_GEOMETRIA`, apagado por defecto, y no está desplegada. Pendientes relevantes: regenerar la historia de rutas (`matriz_rutas.json` está congelada al 19-03-2026 y su `NroPasos` es 1 en todas las combinaciones), y el ruteo de la curvatura a la curvadora (incluido Ø22 → CER 108).
+
+## 2. Presencia e integridad de GeoVictoria
+**Causa raíz del caso Cerrillos 05-nov.** La clave de GeoVictoria caducó el 04-nov y el scraper quedó bloqueado. A las 08:10 del 05-nov el turno día corrió con datos del 04-nov. El código antiguo respondía «usando todos» y metió en el día a operadores que esa semana trabajaban de noche (GeoVictoria los marcaba 20:36–06:00). En Calama y Coronel el mismo mensaje producía en la práctica una lista vacía, porque el pool de la matriz ya estaba filtrado por turno.
+
+**Reglas desde la Ola 1** (`routers/programacion.py`):
+- GeoVictoria caído, con error HTTP o con datos de otra fecha → respaldo, siempre con alerta. El respaldo es `turnos_programados` de la fecha (cruce de nombres normalizado: sin tildes y con segundo intento por username), y si no hay filas, el pool de la matriz por turno habitual.
+- GeoVictoria fresco pero sin presentes, sin coincidencia de turno o sin cargos de operador → lista vacía con alerta. Nunca «todos» en silencio.
+- Con GeoVictoria fresco manda GeoVictoria; ya no se aplica `turno_habitual`.
+- Turno noche: se genera solo si algún operador (por cargo) presente tiene `turno_inferido='noche'` o `hora_inicio_turno` ≥15:00 o ≤05:59. Hoy solo lo cumple Cerrillos de forma regular. Si no, se omite y se registra en el log del scheduler.
+- `/api/personal-disponible` tiene guarda de fecha (antes servía datos de ayer). `/api/programacion/presencia` responde `geovictoria_ok=false` con datos viejos, en vez de `true` con todos ausentes.
+
+**Contrato `alerta_presencia`** (objeto o `null`):
+```json
+{ "nivel": "error|warning|info",
+  "codigo": "gv_no_disponible|gv_desactualizado|gv_sin_presentes|gv_sin_operadores|gv_sin_personas_turno|gv_sin_match|sin_turno_noche",
+  "mensaje": "texto en español listo para mostrar",
+  "sucursal_id": 10, "turno": "dia|noche",
+  "fecha_esperada": "YYYY-MM-DD", "fecha_referencia": "YYYY-MM-DD|null",
+  "fallback": "turnos_programados|todos|ninguno" }
+```
+Dónde viaja: `GET /api/programacion` → `metadata.alerta_presencia` (de la última generación guardada), `GET /api/programacion/presencia` y `GET /api/personal-disponible` (en vivo). `fallback != "ninguno"` significa que la lista de operadores es un respaldo (nivel `error`); `"ninguno"` es vacío real. El frontend muestra un banner por nivel en Programación y en el panel de presencia. El código `sin_turno_noche` solo aparece en logs.
+
+**Pendientes y observaciones:** nadie vigila el scraper de GeoVictoria (falló 00:15 y 08:06 del 05-nov sin aviso); horas de inicio entre 15 y 17 con `turno_inferido='indefinido'` no entran a ningún turno; el plan guardado del 05-nov día de Cerrillos conserva a los nocturnos (histórico, no se corrigió); la matriz y `turnos_programados` discrepan en la sucursal de al menos un operador (Guerrero, 10 vs 14). Los Maestros de Calama siguen con un override temporal en `cargos.py` (GeoVictoria los clasifica «Ayte del Operador»; RRHH regulariza), pendiente de retiro.
+
+## 3. Cajitas por diámetro y largo real
+- Una cajita agrupa etiquetas consecutivas del mismo viaje/IT y máquina con calidad y diámetro idénticos **y el mismo largo real**. La forma puede diferir (cajita «varios»).
+- Largo usado: `Piezas.LargoReal` de Cubigest, normalizado a mm y redondeado al mm entero, si viene mayor que 0. Si no, `largo_a` normalizado. La vía `trabajos_optisteel` no trae `LargoReal` (el CSV solo trae `largo`) y cae a `largo_a`.
+- **Unidades mezcladas.** `largo_a` llega en metros desde Cubigest (p. ej. 5,05 u 8,699999809265137 por float32) y en mm desde el Cuadro/Optisteel (5050). La función `largo_a_mm()` en `motor_v2.py` normaliza: un valor ≥100 se toma como mm y uno <100 como metros. Una sola normalización alimenta FP-LC, la agrupación de series y las tres vistas de largo del frontend.
+- Por qué se cambió: antes el largo era un criterio degradable y no una condición de corte. En 5 días de programación guardada, entre 49 % y 73 % de las cajitas multi-etiqueta mezclaban largos distintos (Calama 154 de 344, Cerrillos 313 de 927, Coronel 92 de 202 en la reproducción del algoritmo anterior). Efecto buscado: más cajitas, más pequeñas.
+- `largo_real` se propaga al Motor y al Gantt (series B42 y evento del Gantt).
+- Pendientes: confirmar unidad y completitud de `LargoReal` (si viene en 0 o NULL aplica el largo teórico); definir si largos casi iguales (5.050 vs 5.052 mm) deben tolerar más que el redondeo a mm.
+- FP-LC (paquetes de largo comercial fuera del flujo de corte) depende de la misma normalización: en acero delgado, Forma 1 de 6.000 a 12.000 mm; en acero grueso, Forma 1 de 12.000 mm (barra completa). Validado el 14-11: 0 tareas residuales desde el 06-11.
+
+## 4. Indicadores de carga: terminado y sin terminar
+- La tarjeta «Carga Total Planta» se reemplazó por **Terminado (t)**, **Sin terminar (t)** y un bloque **Procesamiento** (terminado + sin terminar contra la capacidad, con porcentaje y termómetro). La carga por máquina se mantiene.
+- Una etiqueta cuenta como **terminada** si la tarea cierra el último paso de su ruta (`paso_secuencia == total_pasos`). Los kilos de una etiqueta son el máximo entre sus pasos del día; en una cajita se reparten en partes iguales entre sus etiquetas (aproximación). Sin `total_pasos`, se asume 1.
+- Los tres valores viajan en `meta.indicadores {terminado_t, sin_terminar_t, procesamiento_t}` y aparecen en la exportación Excel y PDF (filas bajo el TOTAL y nota en la hoja Notas; el PDF los muestra en una barra bajo el TOTAL DEL TURNO). Valores no numéricos dan 422; NaN, infinito o ausentes se ignoran. El TOTAL de la exportación no cambió y puede diferir de los indicadores.
+- **Limitación conocida:** «sin terminar» depende de rutas de varios pasos (P19). En acero grueso Cubigest registra dos estaciones, así que «terminado» puede adelantarse hasta resolver el flujo de 3 etapas. En el snapshot de producción todas las tareas guardadas eran 1/1, por lo que «sin terminar» daba 0.
+- Pendiente de Montu: si el porcentaje de capacidad debe medirse contra procesamiento (actual) o solo contra lo terminado.
+
+## 5. Catálogo de máquinas: CER 108 y filtro por sucursal
+- **CER 108** (curvadora manual de Calama): alta local, `maquina_id` 801, `origen='manual_spp'`, visible en el Gestor con la marca «Manual SPP (no está en Cubigest)». Migración `migraciones/20261114_cer108.py --aplicar --diametros 8..36 --hebras 1`; agrega la columna `origen` a `maquinas_info` y la columna «CER 108» a `operadores_matriz`. Ojo: en Cubigest existe un `MAQ_NRO` 801 distinto (sucursal 17, Cortadora Manual Viveros); el SPP distingue por `maquina_id` + `sucursal_id`, pero conviene no cruzar ambos catálogos por ese número.
+- **Bug corregido:** `PUT /api/maquinas/diametros/{id}` y `/hebras/{id}` hacían `UPDATE … WHERE maquina_id=?` sin sucursal. El `maquina_id` 16 está en 3 plantas (Carro de Corte de Calama, EURA 20_3 de Cerrillos, Cortadora Manual de Coronel) y el 17 en 2 (COIL 14 y FP-LC). Ahora filtran por `maquina_id AND sucursal_id`. Contrato: parámetro opcional `?sucursal=<id>`; si falta y el id existe en una sola planta se resuelve solo; si existe en varias, responde 409 sin modificar; si no existe, 404. El frontend siempre envía la sucursal.
+- **Datos corregidos el 15-11:** `diametros` Ø18–36 = 1 (se mantiene 8–16) en el Carro de Corte de Calama y la Cortadora Manual de Coronel, y `hebras` Ø18–36 = 1 donde era 0. Causa: ambas estaban configuradas solo para 8–16, y en 5 días Calama mandó 299 tareas de Ø18 o más a la Cortadora Manual y solo 15 al Carro de Corte.
+- **Pendiente:** las hebras 8–16 de esas dos máquinas quedaron en 2 (posible contaminación por el id 16; Calama trabaja a 1 hebra). Validar con jefes de planta. Los valores idénticos en filas de máquinas distintas son compatibles con contaminación, pero no concluyentes, porque no hay auditoría por columna.
+
+## 6. Esquema Cubigest relevante (solo metadatos y lectura)
+Hallado por consulta de metadatos (`INFORMATION_SCHEMA`) y catálogo de `MAQUINA`; Cubigest es de terceros y siempre de solo lectura.
+- **`Piezas`**: `Largo` (real, largo teórico de diseño) y `LargoReal` (real, largo efectivamente medido). También `Diametro`, `IdForma`, `IdDetalleForma`, `Etiqueta`, `Cantidad`. Ambos largos son float32 y admiten NULL.
+- **`DetalleForma`** (geometría por pieza, enlace `Piezas.IdDetalleForma`): `a..j` son los largos de cada tramo recto en mm (texto; vacío o 0 = tramo inexistente) y `k..n` son radios de curvatura (real; 0 = sin radio). No son ángulos; ver `SPEC_MOTOR_RUTA_FORMAS_NUEVAS.md`.
+- **`PIEZA_PRODUCCION`**: `PIE_MAQUINA` (id de máquina), `PIE_OPERARIO`, `PIE_FECHA_PRODUCCION` (**hora de pistoleo**: el momento en que se registra la pieza en la estación, no la duración del proceso), `pie_Turno`, `PIE_AVANCE`, más `PIE_ESTADO`, `PIE_ETIQUETA_COLADA`, `PIE_ETIQUETA_PIEZA`.
+- **`MAQUINA`**: 17 columnas. Claves: `MAQ_ID`, `MAQ_NRO`, `MAQ_NOMBRE`, `MAQ_ACTIVA` ('S'/'N'), `IdSucursal`, `MAQ_ID_TOTEM` (enlace con el tótem de la estación), `MAQ_PROCESO` ('C' = corte), `Maq_Tipo_Material` (B = barra, R = rollo), `MAQ_ESTADO_TOTEM`.
+- **Máquinas de corte principales:** Calama, Carro de Corte (`MAQ_NRO` 102); Cerrillos, Línea de Corte Schnell (16); Coronel, Línea de Corte (416) con la Cortadora Manual (417) como reemplazo cuando la línea está averiada. FP-LC (18) es ficticia y no es máquina del SPP. En Coronel están inactivas las cortadoras 1, 2 y 3 (401–403), la Prima 12 (410) y la EURA 20_2 (415).
+- **Sucursales:** Calama es `IdSucursal` 1 y Coronel 14 en ambos sistemas. Cerrillos es 4 en Cubigest (regla FP-006) y 10 en el SPP; el SPP traduce entre ambos.
+- Otras tablas de largo: `PiezasTipoB.Largo/LargoReal`, `Det_VO.LargoCorte`, `ProduccionesPLC.PLC_largo`.
+- Importación del Cuadro: `IT` tiene `FechaDespacho/FechaEntrega` y `Viaje` tiene `FechaViaje`. El Cuadro agrupa por viaje, y `calendario_futuro` y `compromisos-semanales` agrupan por `IT.FechaDespacho`. La diferencia 16–19 t (Cuadro) contra 3,4 t (SPP) es bruto contra pendiente (el SPP solo cuenta `producido=0` y excluye FP-LC), más una posible diferencia de criterio de fecha IT contra viaje, que sigue en verificación. La ingesta no pierde datos: el Cuadro y `trabajos_optisteel` coinciden kg a kg. Se agregó un resumen diagnóstico semanal en el log de cada importación (`resumen_kg_por_semana`). El HTTP 500 de Cerrillos de los días 05–09 nov fue del portal de Cubigest, no del SPP, que conservó el snapshot y avisó con `[OPTISTEEL-STALE]`.
+
+## 7. Procedimiento de trabajo en paralelo (campaña por ondas)
+- **Plan:** `SPP_PLAN_ONDAS_v1.md` define carriles y ondas. El registro de esfuerzo por punto está en `SPP_REGISTRO_INFORME_GUSTAVO.md` (esfuerzo e impacto, sin tiempos).
+- **Worktrees** en el Mac Studio: `~/spp-work/<carril>`, rama `feat/<carril>`, repo bare `~/spp-work/repo.git`, entorno Python 3.11 en `~/spp-work/.venv`. Los carriles de la Ola 1 fueron presencia, motor-jornada, cajitas-largo, indicadores-carga, catalogo-cer108, ingesta-cuadro y banco-pruebas, integrados en `integ-ola1`.
+- **Reglas para CCa:** commits locales en su rama, sin push; merge, push y deploy solo tras la revisión del diff de cada ola por Montu. Máximo 3–4 procesos en paralelo, con salida a `~/spp-work/reportes/*.log`. TO solo lectura. Cubigest solo metadatos, registrados como tales en la bitácora. Quien genera no evalúa (el carril del banco de pruebas es el evaluador). Cada reporte trae una ficha de esfuerzo y una lista de accesos.
+- **Reglas para Carlitos:** es quien consulta datos de negocio de Cubigest (carriles de datos), siempre desde TO, con SELECT, y entrega la respuesta interpretada, no filas crudas. Los resultados quedan solo en `/tmp` y se limpian al terminar.
+- **Banco de pruebas** (`backend/bench`, snapshot de producción en `~/spp-work/fixtures/`, fuera del repo y nunca a git). Desde `~/spp-work/<carril>/backend`: `python -m bench.run_bench baseline` mide lo guardado en producción; `replay --worktree <ruta>` corre el Motor de una rama sobre el universo reconstruido; `compare --worktree-a <A> --worktree-b <B>` entrega el antes y después por planta; `python -m bench.make_linea_base` genera el informe. Los indicadores k1 a k8 cubren cambios de diámetro, operadores por máquina, adelantados antes que atrasados, largos mezclados en cajitas, FP-LC residual, terminado contra sin terminar, carga teórica y etiquetas duplicadas. El replay es determinista y sirve para comparar ramas, no como pronóstico absoluto.
+- **Verificación antes de merge:** la suite completa se compara contra la base con `~/spp-work/suite_vs_base.sh <worktree>`. En el deploy de la Ola 1 corrieron 444 tests con las mismas 15 fallas preexistentes (tablas ausentes en el snapshot) y el frontend compila.
+- **Deploy** (protocolo Docker): `docker compose build --no-cache && docker compose up -d`, nunca `restart`. Excepción documentada: el `docker restart optifierro-backend` del 15-11 solo recargó el catálogo de recursos tras la migración de datos, con el código ya construido. Después del deploy se regenera Graphify.
+- **Fase 2 (solo backlog e informe):** tiempos no productivos, ayudantes y muestreo, Ø16 rollo o barra sin datos de planilla, materia prima.

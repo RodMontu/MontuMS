@@ -1,0 +1,16 @@
+CCa-13 — B42 v2 FASE 1 ("una cajita = una etiqueta") — sesion 2026-09-24
+
+T0  Worktree b42v2-etiqueta en TO (base 1cd8f88) + junction NTFS node_modules + py_compile base OK.
+T1  database_cubigest.py + routers/programacion.py: dp.Etiqueta en _obtener_pids_pendientes, parse N/M. Commit 834425b.
+T2  motor_v2.py: clave de serie D1, ruta/maquina/operador una vez por serie D2, 1 tarea por etiqueta D3, reparto D5 preservado sin rediseno. Commit 48d946c.
+T3  programacion.py: _tarea_a_evento y /generar priorizan N/M de la tarea. Commit 04d61a1.
+T4  GestorProgramacion.tsx: caratula + tooltip. tsc limpio. Commit c6eb349.
+T5  GestorProgramacion.tsx: modal + limpieza selectedTareaTags/TagViaje. tsc + build limpios. Commit 5147564.
+T6  test_b42v2_etiquetas.py: 5/5 AC1/AC4/AC5/AC6 con ConocimientoMotor real. Commit fe5f7b1.
+T7  Arnes real (solo lectura, Cubigest SELECT): Cerrillos 51->469 cajitas, Calama 61->413, Coronel 10->70. Conservacion AC5 confirmada en las 3 (viejo da False por bolsa a granularidad de grupo, no bug). kg agendado baja ~20-30% (D5, ver informe). t_new 6-8x mas lento (~1.2-1.5s en 2000 etiquetas).
+T8  Regresion por lectura: B45/B35 no tocados, B16 invariante matematica (no ejecutado end-to-end con Geovictoria), B2/backfill sin cambios de codigo, B44a huerfanos ya documentado por CCa-12.
+T9  format-patch 1cd8f88..HEAD (6 patches) -> MontuMS/docs/agentes/diffs/B42v2/. Informe: CCa13_b42v2_implementacion_20260924.md.
+
+Cero escrituras: Cubigest solo SELECT, DB real intacta (solo SELECT a optifierro_v2.db para mapa MAQ_NRO), sin docker build/up/restart, sin push, master intacto.
+Riesgos abiertos para Montu: D5 (menos kg agendado), cajitas <5min sin verificar render real, ajustes_duracion huerfanos post-deploy, rendimiento 6-8x.
+No verificado: drag&drop real, render visual en navegador, B16 con Geovictoria real.

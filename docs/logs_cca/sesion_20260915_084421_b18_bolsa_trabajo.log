@@ -1,0 +1,113 @@
+SESION CCa — B18 Bolsa de Trabajo (Pendientes) SOLO OptiSteel
+Fecha: 2026-09-15
+Repo: optifierro (TO), backend/routers/programacion.py
+
+=== PASO 1 — Investigacion (estado real, no asumido) ===
+
+Hallazgo importante que corrige la hipotesis del prompt de arranque:
+`obtener_programacion()` (linea 200) NO llamaba a `_obtener_pids_pendientes`
+para armar la seccion "PENDIENTES (LA BOLSA - DESDE CUBIGEST REAL)". Tenia
+su PROPIA query SQL inline contra Cubigest (IT/Obras/Viaje/Piezas, ventana
+-30/+60 dias via GETDATE()), distinta tanto de `_obtener_pids_pendientes`
+(usada por compromisos_semanales.py y obtener_proyeccion_semanal, ventana
+-30/+21) como de `_obtener_pids_pendientes_optisteel` (usada por /generar,
+un solo dia via cuadro_programacion_optisteel).
+
+Ademas existe un mecanismo posterior ("BUG #7 Fix") que sobreescribe
+`pendientes` con `bolsa_json` guardado en `programacion_guardada` si existe
+para (sucursal, turno, fecha) — viene del ultimo run del motor de
+asignacion (/generar). Ese mecanismo no se toco, sigue igual.
+
+Grafo Graphify consultado antes de tocar codigo (regla seccion 11 de
+REGLAS_CARDINALES_FLUJO_ORQUESTADO.md): confirmado que `obtener_programacion`,
+`_obtener_pids_pendientes` y `_obtener_pids_pendientes_optisteel` son las
+3 funciones relevantes en programacion.py; `_obtener_pids_pendientes` la
+llaman compromisos_semanales.py y `obtener_proyeccion_semanal` (Vista
+Semanal/Proximas Semanas) — confirmado que esos 2 consumidores NO se tocan
+(criterio de negocio distinto, QA del 14-09 ya los valido sin cambios).
+Grafo estaba tageado a commit viejo (a9c48098) vs HEAD real (5627e988);
+se corrio `graphify update .` antes de tocar codigo — sin cambios de
+topologia detectados (contenido ya coincidia).
+
+=== PASO 2 — Implementacion ===
+
+Archivo: backend/routers/programacion.py (unico modificado; compromisos_
+semanales.py intacto, confirmado por `git diff --stat`).
+
+1. Se elimino la query inline vieja (ventana -30/+60 sobre Cubigest) de
+   `obtener_programacion()` y se reemplazo por una llamada a la nueva
+   funcion `_obtener_pendientes_bolsa_optisteel(sucursal, fecha_hoy)`,
+   con `fecha_hoy = datetime.now().strftime("%Y-%m-%d")` (fecha real del
+   sistema, no el parametro `fecha` del endpoint — mismo criterio que la
+   query vieja, que tampoco dependia del `fecha` pedido, sino de GETDATE()).
+
+2. Se factorizo el JOIN pieza-a-pieza que ya existia en
+   `_obtener_pids_pendientes_optisteel` a una funcion compartida nueva,
+   `_piezas_optisteel_por_viajes(sucursal_id, viajes)` (mismo SQL, solo se
+   le agregaron `it.NroIt` y `o.Cliente` al SELECT porque la Bolsa los
+   necesita para armar el item a nivel IT). `_obtener_pids_pendientes_optisteel`
+   quedo igual en comportamiento/firma, solo delegando el JOIN a la funcion
+   compartida — sigue usada exclusivamente por /generar (un solo dia).
+
+3. Funcion nueva `_obtener_pendientes_bolsa_optisteel(sucursal_id, fecha_hoy)`:
+   - Lee `cuadro_programacion_optisteel` con `fecha > fecha_hoy` (dias
+     futuros, no incluye hoy) para la sucursal.
+   - Si no hay filas -> retorna [] directo. NO existe ningun otro camino de
+     query en la funcion (se borro la query vieja de Cubigest) — no hay
+     fallback silencioso posible por construccion, no solo por logica.
+   - Llama a `_piezas_optisteel_por_viajes` con los viajes encontrados.
+   - Agrupa las piezas por IT (nro_it) al formato que ya consume el
+     frontend (id, nro_it, nombre, codigo_viaje, obra, cliente, peso_kg
+     sumado, tipo_acero=calidad_acero, fecha_despacho, diametro_principal
+     max, sucursal_id, tags[]).
+
+`compromisos_semanales.py` no se toco (regla explicita del prompt).
+
+=== PASO 3 — Verificacion (cruzada, no autoreporte) ===
+
+- py_compile local sobre el archivo editado: limpio (COMPILE OK).
+- Deploy real (protocolo Docker sagrado): backup del archivo previo en TO
+  (`programacion.py.bak_pre_b18_bolsa_20260915_084116`), `docker compose
+  build --no-cache backend` + `docker compose up -d backend`. Logs de
+  arranque limpios, sin errores, scheduler cargo normal.
+- Llamada real a `/api/programacion?sucursal=10&turno=noche&fecha=2026-09-17`
+  (turno/fecha sin bolsa_json guardado, para evitar el override del BUG #7
+  y probar la logica nueva directamente): devolvio 15 items a nivel IT.
+- Cruce manual: `SELECT DISTINCT viaje, fecha FROM cuadro_programacion_
+  optisteel WHERE sucursal_id=10 AND fecha > '2026-09-15'` devolvio
+  exactamente los mismos 15 codigos de viaje (11 para 2026-09-16, 4 para
+  2026-09-17) que los 15 items de la Bolsa — match 1:1 confirmado a mano,
+  ningun viaje de mas ni de menos.
+- Sucursal 14 (Coronel): cuadro futuro solo tiene 1 viaje (CEO-24/1,
+  2026-09-16) -> la Bolsa devolvio exactamente 1 item para esa sucursal.
+  Confirma que no hay contaminacion cruzada entre sucursales.
+- Comportamiento "sin fallback": confirmado por estructura del codigo (si
+  `filas_cuadro` esta vacio, `return []` inmediato, sin ningun otro query
+  path disponible) y ademas empiricamente: `fecha > '2026-09-17'` da 0
+  filas en cuadro_programacion_optisteel para las 3 sucursales (scraper no
+  llego mas lejos todavia) — no hay forma de que la Bolsa muestre nada mas
+  alla de eso hoy.
+- `compromisos-semanales`: llamada real a
+  `/api/compromisos-semanales?sucursal_id=10&semana_offset=0` -> HTTP 200,
+  payload con dias/bolsa que SI incluye compromisos mas alla del cuadro
+  OptiSteel (ej. fecha_despacho 2026-09-21/22 en la seccion "bolsa" de esa
+  vista, que es un concepto distinto — "bolsa" ahi es la ventana de
+  compromisos sin dia asignado en Vista Semanal, no la Bolsa de Trabajo de
+  Programacion). Sin cambios de comportamiento respecto a antes de este fix.
+
+=== Graphify (regla seccion 11) ===
+
+Regenerado despues del cambio real (sincronizado el archivo corregido al
+mirror `~/graphify-workspace/optifierro/`, working tree no comiteado
+todavia — igual que el precedente de B28/B27). Resultado: 909 nodos, 1441
+aristas, 62 comunidades. Commit-tag del grafo queda pendiente de
+actualizar cuando Miaude comitee este cambio (mismo patron que quedo
+documentado para B28 en mapeo_codigo_graphify.md seccion 6).
+
+=== Estado final ===
+
+NO se hizo git commit ni push (instruccion explicita). El diff queda en
+el working tree de TO para que Miaude lo revise. Backup del archivo
+anterior disponible en
+backend/routers/programacion.py.bak_pre_b18_bolsa_20260915_084116 por si
+hace falta comparar o revertir.

@@ -1,0 +1,13 @@
+SESION: B30 + B31 (Miaude, autonomo, 2026-09-15 08:52-09:02)
+Autorizado por Montu: trabajo autonomo, nadie usando el sistema.
+
+ACCIONES:
+- Commit 9e3f116 (optifierro): B30 (fechas por entrada en reparto manual
+  via drag) + B31 (kg proporcional en bloques explotados del Gantt).
+- docker compose build --no-cache backend frontend + up -d --force-recreate.
+  Ambos arrancaron limpios.
+- Graphify regenerado, atado a 9e3f116 (909 nodos, sin cambio de topologia).
+
+Verificado por CCa antes del commit: reparto 60/40%% sobre 5378kg -> 3226.8
++ 2151.2 (suma correcta). Caso sin reparto sin cambios. tsc -b + py_compile
+limpios.

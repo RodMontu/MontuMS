@@ -1,0 +1,146 @@
+SESION QA — 4 TAREAS CHICAS (modo liviano, autorizadas por Montu)
+Fecha: 2026-09-14 19:14
+Agente: CCa
+Repo: TO (C:\Users\OptiFierro\Desktop\optifierro), rama de trabajo actual (sin commit, sin push — pendiente review de Miaude)
+No se tocaron B15/B17.
+
+============================================================
+TAREA 1 (B27) — Quitar "Escenarios estimados por dotación" de Tiempos por Máquina
+============================================================
+Estado: HECHO (cambio de código real)
+Archivo: frontend/src/components/domain/TiemposPorMaquina.tsx
+Acción: eliminado el bloque JSX completo "CAMBIO 2 — Escenarios: una tabla 2-col por
+máquina" (título "Escenarios estimados por dotación", tabla Solo operador / +1 ayudante /
++2 ayudantes y su nota al pie). 347 → 295 líneas.
+Backend: NO se tocó. Los campos `escenarios_estimados` / `dotacion_detectable` siguen
+existiendo en el tipo `TiemposResponse` del propio TSX y en el backend
+(backend/routers/tiempos_maquina.py) — quitarlos del backend no era necesario y
+representaba más riesgo del pedido (mínimo cambio = solo dejó de VERSE en la UI).
+`SUCURSAL_BADGE` sigue usándose en la tabla principal, no quedó código muerto de import.
+Verificación: `npx tsc -b --noEmit` → 0 errores. `npx eslint TiemposPorMaquina.tsx` →
+exit 0, sin findings nuevos.
+
+============================================================
+TAREA 2 (B21) — Hora real de última extracción/actualización de asistencia GeoVictoria
+============================================================
+Estado: HECHO — el dato YA EXISTÍA, solo faltaba exponerlo/mostrarlo en Programación
+(fix chico, tal como preveía el brief).
+Investigación:
+- El servicio geovictoria_api (contenedor `geovictoria_api`, puerto 8002 interno)
+  expone GET /ultimo-scrape → {"ultimo_scrape":"08:53:00","timestamp":"2026-09-14 8:53:00"}
+  (verificado en vivo vía docker exec optifierro-backend curl).
+- Ese dato YA se consume y se muestra en Administración (backend/routers/admin.py
+  línea ~49, frontend/src/components/domain/Administracion.tsx línea ~1076,
+  variable `lastUpdate`).
+- En la vista de Programación (GestorProgramacion.tsx) y en Gestor de Operadores
+  el endpoint /api/programacion/presencia (backend/routers/programacion.py,
+  get_presencia) NO estaba pidiendo /ultimo-scrape — por eso no se veía ahí.
+Cambio aplicado (mismo patrón que admin.py, sin duplicar lógica nueva):
+- backend/routers/programacion.py: en get_presencia(), tras confirmar geovictoria_ok,
+  se agrega un GET a `{GEOVICTORIA_URL}/ultimo-scrape` (try/except, timeout 3s, no
+  rompe el endpoint si falla) y se agrega "ultimo_scrape" a la respuesta JSON.
+  Docstring actualizado.
+- frontend/src/components/domain/GestorProgramacion.tsx: tipo del estado `presencia`
+  ahora incluye `ultimo_scrape?: string | null`. En el panel expandido "Asistencia hoy
+  — {sucursal}" se agregó "· act. HH:MM:SS" junto al título, solo si geovictoria_ok
+  y hay ultimo_scrape.
+- Gestor de Operadores (GestorOperadores.tsx) no tiene panel de asistencia propio —
+  usa `personalDisponible` (otro endpoint, /operadores/... presente/ausente puntual
+  sin noción de "última extracción"); no se tocó, no era necesario para lo pedido
+  ("Programación o el gestor de operadores" — ya cubierto vía Programación).
+Verificación: `npx tsc -b --noEmit` → 0 errores. `npx eslint GestorProgramacion.tsx`
+→ 34 errores/2 warnings preexistentes (ninguno en las líneas tocadas — son "any"
+y hooks deps de código previo, no relacionados a este cambio).
+Nota: cambio de backend NO desplegado (no se corrió `docker compose build --no-cache`).
+Solo se verificó sintaxis (`ast.parse` local) y no se reconstruyó el contenedor —
+Miaude revisa el diff antes de cualquier build/deploy.
+
+============================================================
+TAREA 3 (B23) — Coronel Gestor de Operadores muestra 3, debería ser 6 (investigación, sin tocar nada)
+============================================================
+Estado: DIAGNOSTICADO, causa raíz encontrada con evidencia real. NO se modificó nada.
+Tabla real: operadores_matriz (SQLite optifierro_v2.db)
+  sucursal_id=1  (Calama):   15 filas totales
+  sucursal_id=10 (Cerrillos): 42 filas totales
+  sucursal_id=14 (Coronel):   9 filas totales
+No existe columna de flag "activo/inactivo/deshabilitado" en el schema de
+operadores_matriz (confirmado vía PRAGMA table_info) — la tabla no oculta operadores
+por ningún campo de estado.
+Causa real: backend/routers/operadores.py → obtener_operadores(sucursal), cuando se
+filtra por sucursal, aplica:
+  WHERE sucursal_id = ? AND (col1>0 OR col2>0 OR ... OR colN>0)
+donde col1..N son las columnas de máquinas de ESA sucursal (según maquinas_info).
+Es decir: si un operador de Coronel tiene TODAS sus columnas de competencia en 0
+(no está marcado como competente en NINGUNA máquina de Coronel en la matriz), la
+query lo excluye por completo — aunque su fila exista con sucursal_id=14.
+Reproducido con datos reales (misma query que ejecuta el endpoint):
+  Calama (sucursal_id=1):   15 filas totales → 6 pasan el filtro de competencia
+    (9 quedan afuera, las 9 tienen 0 en las 8 columnas de máquina de Calama)
+  Coronel (sucursal_id=14):  9 filas totales → 3 pasan el filtro de competencia
+    (6 quedan afuera: agarcia, hacuna, gacuna, cescalona, ddiaz, elara — las 6 tienen
+    0 en las 9 columnas de máquina de Coronel)
+Esto explica EXACTAMENTE los números que reporta Montu: Calama muestra 6 (coincide,
+es el comportamiento "esperado" del filtro) y Coronel muestra 3 en vez de las 9 filas
+reales que tiene la tabla — Coronel tiene proporcionalmente muchos más operadores sin
+ninguna competencia de máquina cargada en la matriz (6 de 9, vs 9 de 15 en Calama,
+pero Calama igual llega a un número que "se ve bien" — 6 — mientras Coronel se
+desploma a 3 porque parte de una base mucho más chica: 9 filas).
+Diagnóstico: NO es que falten filas en la tabla (Coronel SÍ tiene 9 operadores
+cargados). Es un filtro de "competencia en al menos una máquina de la sucursal" que
+oculta operadores con la matriz de competencias sin completar. Probablemente a esos
+6 operadores de Coronel nunca se les cargaron las columnas de máquina (Curvadora,
+Dobladora, etc.) en operadores_matriz.
+No se aplicó ningún fix — corresponde definir con Montu si el criterio correcto es
+"mostrar todos los de la sucursal" o "completar la matriz de competencias faltante".
+
+============================================================
+TAREA 4 (B28) — "Largo típico" sin sentido en Tiempos por Máquina (forma=3/diam=28mm/Cerrillos) (investigación, sin tocar nada)
+============================================================
+Estado: DIAGNOSTICADO con evidencia numérica. NO se tocó el Motor de Tiempos (Tier 2,
+requiere confirmación de Montu).
+Reproducción real vía endpoint (backend/routers/tiempos_maquina.py, GET /api/tiempos-maquina
+?id_forma=3&diametro=28&sucursal_id=10&meses=24 — Cerrillos SQLite=10):
+  Robomaster 60:          avg_largo_mm = 8.0
+  Curvadora CER40 1:      avg_largo_mm = 3.0
+  Robomaster 55:          avg_largo_mm = 8.0
+  Dobladora Tecmor S40 1: avg_largo_mm = 3.0
+  Dobladora Tecmor S40 2: avg_largo_mm = 5.0
+Causa raíz: el código (líneas ~135-192 de tiempos_maquina.py) promedia directamente
+`p.Largo` (columna Largo de la tabla piezas en Cubigest) y lo etiqueta "avg_largo_mm"
+SIN convertir — pero p.Largo está almacenado en METROS, no en milímetros.
+Evidencia (SELECT TOP 15 real sobre piezas, IdForma=3, diametro=28, estado<>'00',
+ejecutado vía database_cubigest del propio backend — solo lectura):
+  Largo=11.48, TotalKgs=560.0  → TotalKgs / (Largo × kg/m teórico 28mm ≈4.84) =
+      560 / (11.48×4.84) = 560/55.6 ≈ 10.07  → ~10 piezas exactas
+  Largo=10.88, TotalKgs=1062.0 → 1062/(10.88×4.84) = 1062/52.66 ≈ 20.16 → ~20 piezas
+  Largo=3.45,  TotalKgs=34.0   → 34/(3.45×4.84) = 34/16.7 ≈ 2.04  → ~2 piezas
+  Largo=2.90,  TotalKgs=396.0  → 396/(2.90×4.84) = 396/14.04 ≈ 28.2 → ~28 piezas
+  Largo=2.27,  TotalKgs=122.0  → 122/(2.27×4.84) = 122/10.99 ≈ 11.1 → ~11 piezas
+En los 5 casos, TotalKgs / (Largo × kg-por-metro-teórico-28mm) da un número de piezas
+casi entero — eso solo es posible si Largo está en METROS (barras de ~2 a ~11 m son
+físicamente normales para fierro; en mm no tendría sentido ni cuadraría el kg/m).
+Conclusión: NO es un bug de "dividir de más" — es que el código NUNCA multiplica por
+1000 para convertir metros→mm, pero igual etiqueta el campo/columna de UI como "mm".
+El fix correcto (a confirmar con Montu, Tier 2) sería una de:
+  a) multiplicar `avg_largo` × 1000 antes de asignarlo a avg_largo_mm, o
+  b) renombrar el campo/columna de UI a "Largo típico (m)" y dejar el valor tal cual.
+No se aplicó ningún cambio de código para esta tarea.
+
+============================================================
+GRAFO GRAPHIFY (AR-008)
+============================================================
+Consultado ANTES de tocar TiemposPorMaquina.tsx (Community 38, nodo EscenariosEstimados
+confirmado) y antes de tocar GestorProgramacion.tsx / programacion.py.
+Regenerado DESPUÉS de los cambios reales (Tarea 1 y Tarea 2): se sincronizaron los 3
+archivos modificados a ~/graphify-workspace/optifierro/ y se corrió `graphify update .`
+Resultado: 904 nodes, 1432 edges, 66 communities. graph.json / graph.html /
+GRAPH_REPORT.md actualizados. Backup automático de la versión previa en
+graphify-out/2026-09-14/.
+
+============================================================
+PENDIENTE / NO HECHO
+============================================================
+- Sin git commit, sin git push (según instrucción — Miaude revisa el diff primero).
+- Cambios de Tarea 1 y 2 NO desplegados a producción (no se corrió
+  docker compose build --no-cache && up -d) — solo verificados con tsc/eslint/ast.parse.
+- Tarea 3 y 4: solo diagnóstico, sin fix aplicado (según instrucción explícita).

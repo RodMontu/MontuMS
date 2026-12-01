@@ -1,0 +1,31 @@
+SESION: despliegue fix_reparto_final + fix3_gantt (Miaude, 2026-09-15 08:15-08:22)
+Ejecutor: Miaude directo (commit/push/build/deploy), tras verificación de
+CCa en 2 sesiones previas (sesion_20260915_080500_fix_reparto_final.log y
+sesion_20260915_081139_fix3_gantt_reparto.log).
+Autorizado por Montu: "los jefes de planta NO están usando el sistema hasta
+que yo les indique... procede con todos los cambios requeridos sin temor".
+
+ACCIONES:
+- git commit + push: 0a959e8 (motor_v2.py: solape operador + tope de
+  jornada + sin filas fantasma, AR-009/FP-012) y 5627e98 (GestorProgramacion.tsx:
+  Gantt 2 bloques para reparto).
+- docker compose build --no-cache backend frontend + up -d --force-recreate.
+  Ambos contenedores arrancaron limpios (logs sin error, scheduler activo).
+- Verificado post-deploy: backend HTTP 200 (/api/operadores), frontend HTTP 200.
+- Graphify regenerado y atado a 5627e98 (905 nodos, 1434 edges, 57 comunidades).
+
+NOTA DE TIMING: la corrida automática de las 08:10 (turno día, suc 1/10/14)
+ya había ejecutado con el motor VIEJO antes de este despliegue (~08:19).
+Los datos de turno día de hoy 15-09 pueden no reflejar los 3 fixes hasta
+que se dispare un /generar manual o corra la próxima automática (20:10).
+No se re-disparó manualmente en esta sesión (sin urgencia, nadie usando el
+sistema todavía).
+
+PENDIENTE (no bloqueante, documentado para después):
+- FIX 4 (frontend): ajuste manual de una pata de reparto vía drag
+  (programacion.py ~1094-1117) arma reparto[] sin fechas por entrada -
+  esos casos no explotan en el Gantt, quedan con el bloque único de
+  siempre (sin regresión, solo sin mejorar). Requiere tocar backend.
+- Cosmético: bloques explotados en el Gantt muestran el kilos TOTAL de la
+  tarea, no el kgs proporcional de esa mitad específica - no afecta
+  asignación real, solo lectura visual del total por máquina.

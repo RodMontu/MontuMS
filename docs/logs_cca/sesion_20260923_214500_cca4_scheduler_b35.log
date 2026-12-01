@@ -1,0 +1,22 @@
+# Sesion CCa-4 (Miaude/Coordinadora) - 2026-09-23 (~21:45)
+
+**Tarea:** B35 causa raiz #3: scheduler main.py (edito el espejo local por error; parche descartado)
+**Lanzado por:** Miaude (ventana Coordinadora) con `nohup claude --model sonnet -p` desde el Mac Studio; accesos a TO por SSH (alias `TO`).
+**Nota de fidelidad:** el encargo exigia que la salida por stdout fuera solo un RESUMEN; el detalle completo (evidencia, consultas, arnes) esta en el informe citado en la bitacora (`docs/agentes/`). Este archivo conserva la salida capturada, no un transcript completo de terminal.
+**Bitacora:** `bitacora_accesos_torres_ocaranza.md`, entrada 2026-09-23.
+
+## Salida capturada
+```
+**RESUMEN**
+- Cambio: `backend/main.py` — `_ejecutar_generacion` ahora resuelve la ventana con `_ventana_desde_turnos_programados`/`_ventana_desde_geovictoria` (importados de `routers.programacion`, sin reimplementar la regla) y pasa `inicio_override`/`fin_override` a `programar_turno`, igual que POST `/generar` (routers/programacion.py:999-1013).
+- Metadata: no requirió cambio aparte — `resultado["metadata"]` se arma dentro de `motor_v2.programar_turno` (motor_v2.py:1582-1602) a partir de `config_turno`, y ambos caminos serializan el mismo dict; al recibir el mismo override, queda correcta sola.
+- **Alerta:** el commit `0522109` citado en el encargo no existe en el repo (local ni origin, verificado con `git cat-file`/`git fetch --all`). Verifiqué el bug leyendo el código actual directamente (file:line arriba), no ese diff.
+- Verificación hecha: `py_compile` OK; únicos llamadores de `_ejecutar_generacion` (`_job_dia`/`_job_noche`) sin cambio de firma; 0 resultados en graphify-out para dependientes externos.
+- **NO ejecuté** el arnes en vivo (SSH a TO + `docker cp` al contenedor `optifierro-backend`) — implica producción del cliente y la VPN exclusiva; paridad de argumentos ya demostrada por lectura de código, pero no contra datos reales de TO. Necesito tu confirmación para conectar y correrlo.
+- Entregado: diff en `/Users/montu/MontuMS/docs/agentes/diffs/B35_scheduler_diff_20260923.patch`, evidencia en `/Users/montu/MontuMS/docs/agentes/evidencia_B35_scheduler_20260923.txt`.
+- Riesgo: si el fallback SQLite/hardcodeado difiere del override real, el plan automático de mañana seguirá desalineado hasta correr el arnes contra datos reales de TO.
+
+```
+
+## Cierre
+Ver informe y entrada de bitacora 2026-09-23.

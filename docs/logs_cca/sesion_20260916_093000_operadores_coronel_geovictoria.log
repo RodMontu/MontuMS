@@ -1,0 +1,44 @@
+SESION: Reconciliacion operadores Coronel con GeoVictoria (fuente de verdad)
+Ejecutor: Miaude directo (consulta a Cubigest/GeoVictoria + escritura en
+DB propia de OF, ninguna de las dos es Cubigest de escritura - solo
+SQLite interno de la app y lectura de asistencia.db de geovictoria_api).
+Autorizado por Montu en la conversacion.
+
+ANALISIS: se cruzo el roster real de Coronel (asistencia_colaboradores,
+ultimos 30 dias, campo "cargo" directo de GeoVictoria) contra
+operadores_matriz. 11 personas reales activas + agarcia con baja
+frecuencia (5/27 dias). hacuna y gacuna: 0 apariciones en 30 dias -
+probablemente desvinculados, confirmado sospecha de Montu.
+
+ACCIONES:
+1. Agregados a operadores_matriz (sucursal_id=14) los 4 operadores reales
+   que faltaban por completo: rneira (Rafael Neira Sanhueza, Operador
+   Senior), squezada (Sebastian Quezada Leal, Operador Junior), dneira
+   (Damian Neira Vitallos, Operador Junior Practica), mparra (Marco Parra
+   Silva, Ayte del Operador). Turno='dia' para los 4 (coincide con su
+   horario real 08:00-17:00).
+2. Habilitadas las 9 maquinas de Coronel (Cortadora Manual, Curvadora 1/2,
+   Dobladora 2/3/4, ESTRIBADORA TJK 1/2, Linea Corte Coronel) para 10
+   operadores/ayudantes reales y activos: curra, murra, kgallegos, elara,
+   ddiaz, agarcia + los 4 nuevos. Decision explicita de Montu: habilitacion
+   PROVISORIA (todas las maquinas para todos) para probar la logica de
+   asignacion del motor - las competencias reales por maquina se definen
+   la proxima semana con Remiz.
+3. EXCLUIDO a proposito: cescalona (Cristian Escalona, cargo real
+   "Mecanico Junior" segun GeoVictoria - no es operador, se deja en 0/9
+   correctamente). hacuna y gacuna quedan intactos en 0/9 (no se
+   eliminaron, solo no se habilitaron - la UI ya los excluye
+   automaticamente por tener 0 competencias, igual que antes).
+
+VERIFICACION: 9->13 filas Coronel (antes/despues, +4 nuevas, sin perdida).
+Endpoint real GET /api/operadores?sucursal=14 confirma 10 operadores
+visibles (los 13 menos los 3 en 0/9: cescalona, hacuna, gacuna) - exacto
+match con lo esperado.
+
+Sin cambios de codigo en esta sesion (solo datos). Nada que commitear a
+git. No se toco Cubigest en ningun momento (solo lectura de asistencia.db
+de geovictoria_api, que es la propia DB interna de OF, no del cliente).
+
+PENDIENTE (para la reunion de Montu con Remiz la proxima semana):
+definir las competencias REALES por maquina de cada uno de los 10
+operadores/ayudantes (hoy todos en 9/9 de forma provisoria/artificial).

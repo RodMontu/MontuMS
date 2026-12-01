@@ -1,0 +1,119 @@
+SESION CCa — FIX 3: Gantt dibuja 2 bloques separados para tareas con reparto[]
+Fecha: 2026-09-15 08:11:39
+Proyecto: Optifierro-V2 (TO, /c/Users/OptiFierro/Desktop/optifierro/frontend/src/components/domain/GestorProgramacion.tsx)
+Tipo: Implementacion Tier 2 frontend, autorizada por Montu. Bug documentado
+      como FP-012 en HARNESS.md, confirmado en investigacion previa: el
+      Gantt posiciona cada bloque con los campos top-level de la tarea
+      (nombre_maquina/fecha_inicio/fecha_fin), aun cuando existe reparto[]
+      con horarios propios por maquina — resultado: 1 bloque con datos
+      mezclados de 2 recursos en vez de 2 bloques correctos.
+
+INVESTIGACION PREVIA (antes de tocar codigo)
+- Confirmado el render del Gantt en L2019 (numeracion pre-fix): cada fila de
+  maquina (data.recursos.map) obtiene sus bloques filtrando el array plano
+  data.eventos por recurso_id/nombre (DroppableMachine, eventosMaquina =
+  data.eventos.filter(e => String(e.recurso_id) === String(maq.id) ||
+  e.recurso_id === maq.nombre)). El render NO itera reparto[] en ningun
+  punto del dibujo del bloque — reparto[] solo se lee en el modal de
+  detalle (L1690, dentro de selectedTarea.reparto.map(...)).
+- data.eventos se puebla en 2 lugares: fetchData() (flujo normal, GET
+  /api/programacion) y handleGenerar() (POST /api/programacion/generar).
+  Confirmado que el UNICO flujo por el que un reparto real llega a
+  data.eventos con horarios propios completos es fetchData(), porque
+  RepartoModal.onSuccess llama fetchData(true) (L1779 aprox.) tras aplicar
+  un reparto; handleGenerar() no copia el campo reparto/alerta_reparto al
+  mapear result.tareas, asi que ahi nunca se explotaria nada (no se toco
+  ese camino, riesgo/beneficio no lo justificaba).
+- Backend (motor_v2.py L1104-1189, auto-reparto >=100% jornada): cada
+  entrada de reparto_info trae recurso_id, nombre_maquina, pct_carga, kgs,
+  duracion_min, operador, fecha_inicio, fecha_fin completos — coincide con
+  la interfaz Tarea.reparto[] del frontend.
+- Backend (programacion.py L1094-1117, "sticky" de posicion manual —
+  migracion pre-B2 / ajuste manual de una de las patas del reparto): esa
+  rama arma tarea["reparto"] SOLO con recurso_id/nombre_maquina/pct_carga,
+  SIN fecha_inicio/fecha_fin por entrada. Detectado durante la verificacion,
+  no durante la investigacion inicial — obligo a agregar un guard (ver
+  CAMBIO DE CODIGO, punto 1).
+- Drag & drop: useDraggable usa data:ev completo; handleDragEnd lee
+  active.data.current.id_tarea (NO active.id) para localizar la tarea en
+  data.eventos/data.pendientes — confirma que el id usado por dnd-kit puede
+  cambiarse sin afectar la logica de reasignacion.
+
+DECISION DE APPROACH
+Opcion A elegida (explotar a nivel de datos, antes del render) sobre la
+Opcion B (modificar el render para dibujar 2 JSX por tarea con reparto):
+menos invasiva porque el render (DroppableMachine + filtro por recurso_id)
+ya esta diseñado para trabajar con una lista plana de eventos — no necesita
+saber nada de reparto si cada "evento" ya trae su propio recurso_id/fechas.
+Cero cambios en JSX de render.
+
+CAMBIO DE CODIGO (unico archivo tocado: GestorProgramacion.tsx)
+1. Nueva funcion pura `explotarEventosReparto<T>(eventos)` (top-level,
+   junto a los demas helpers como normalizarEstadoMaquina): si
+   ev.reparto tiene 2+ entradas Y TODAS traen fecha_inicio/fecha_fin
+   propios, genera 1 evento por entrada con recurso_id/nombre_maquina/
+   fecha_inicio/fecha_fin/duracion_min/operador tomados de esa entrada de
+   reparto, id unico (`${id}__reparto__${idx}`) para key de React y para
+   dnd-kit, e id_tarea SIN CAMBIOS (igual en ambas copias) para que el
+   modal de detalle (selectedTarea.reparto) siga mostrando la info
+   completa sin importar que bloque se clickeo. Si falta alguna fecha
+   (caso "sticky" del backend, ver arriba) NO explota — deja el bloque
+   unico de siempre (fallback seguro: mejor 1 bloque con datos combinados,
+   comportamiento previo conocido, que 2 bloques con posicion inventada).
+   Sin reparto (99% de los casos): pasa el evento sin tocar.
+2. fetchData(): normalizedData.eventos = explotarEventosReparto(...) justo
+   despues del map de normalizacion existente (unico punto de entrada real
+   de reparto con horarios completos, ver investigacion).
+3. DraggableTimelineEvent: useDraggable id cambiado de ev.id_tarea a
+   ev.id ?? ev.id_tarea. Necesario porque 2 bloques explotados comparten
+   id_tarea (a proposito, ver punto 1) y dnd-kit requiere ids unicos por
+   draggable; no afecta handleDragEnd (usa active.data.current.id_tarea,
+   confirmado en investigacion), asi que el comportamiento de drag & drop
+   no cambia para tareas normales.
+
+VERIFICACION
+- npx tsc -b (TO, /c/Users/OptiFierro/Desktop/optifierro/frontend): limpio,
+  0 errores (una iteracion previa fallo por tipo UniqueIdentifier
+  string|undefined, corregida con el fallback ?? ev.id_tarea).
+- Prueba con datos reales: query de solo lectura a optifierro_v2.db (SQLite
+  propio de la app, no es Cubigest) sobre programacion_guardada, caso Aaron
+  Israel Antillanca Huaiquin, sucursal 10, turno noche, 2026-09-14/15,
+  id_tarea 3594556_p1, reparto en PRIMA 3D (04:23-05:46 del 15) y FP-LC
+  (20:15-20:20 del 14). Simulacion Node de explotarEventosReparto() con
+  ese registro real confirma 2 eventos separados, cada uno con su propio
+  recurso_id/fecha_inicio/fecha_fin/operador, ambos con id_tarea identico y
+  reparto[] completo intacto.
+- Caso normal (sin reparto): simulacion confirma el evento pasa sin
+  modificar ningun campo — estructura identica a antes.
+- Caso "sticky" sin fechas por entrada: simulacion confirma que NO se
+  explota (guard funcionando), evita bloques mal posicionados.
+- No se probo visualmente en navegador (sin acceso a la UI corriendo desde
+  esta sesion) — verificacion fue por tsc + estructura de datos con
+  registro real, segun lo pactado como suficiente en la tarea.
+
+GRAPHIFY (AR-008)
+- Mirror local sincronizado (~/graphify-workspace/optifierro/frontend/...
+  /GestorProgramacion.tsx) y `graphify update .` ejecutado: 904 -> 905
+  nodos, 1434 edges, 57 comunidades. graph.json/graph.html/GRAPH_REPORT.md
+  actualizados en graphify-out/.
+
+PENDIENTE / NO TOCADO (fuera de alcance, documentado para Miaude)
+- handleGenerar() no propaga reparto/alerta_reparto al mapear
+  result.tareas -> si algun dia se necesita que el Gantt muestre reparto
+  inmediatamente despues de "Generar" (sin pasar por fetchData), habria que
+  agregar esos 2 campos al mapeo. No se toco por minimizar riesgo y porque
+  el flujo real de creacion de reparto (RepartoModal) ya refresca via
+  fetchData.
+- kilos/kgs en cada bloque explotado: se mantiene el "kilos" total de la
+  tarea (no el "kgs" proporcional de esa mitad en reparto[]) — la cabecera
+  de carga por maquina (cargaKilos en DroppableMachine) sumara el total
+  completo en cada una de las 2 maquinas en vez de la mitad. No estaba en
+  el alcance pedido (solo posicionamiento del bloque) y no se toco para no
+  forzar una interpretacion no solicitada.
+- Caso "sticky" (programacion.py L1094-1117) sigue sin explotar por
+  carecer de fecha_inicio/fecha_fin por entrada — si Miaude quiere que
+  tambien se divida ahi, requiere tocar backend (fuera del alcance
+  "Tier 2, frontend" de esta tarea) para incluir esos campos.
+
+NO SE HIZO COMMIT NI PUSH (instruccion explicita: Miaude revisa diff primero).
+Archivo queda escrito en TO tal cual, pendiente de revision de diff.

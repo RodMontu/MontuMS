@@ -1,0 +1,10 @@
+Tarea CCa-31 completada. Resumen:
+
+- **Respaldo:** `LOG_CAMBIOS_2026.md.bak_pre_ccs31_20261005` creado antes de editar.
+- **6 entradas insertadas** en `LOG_CAMBIOS_2026.md` entre la fecha 2026-10-02 y 2026-09-28, cubriendo: reintento `CubigestDB.connect()` (01-10), incidente "database is locked" + fix WAL/busy_timeout (01-10), investigación SSL + migración scraper OptiSteel (30-09), fixes de sesión 8h/averías/zoom (29-09), adelanto automático de trabajos + operador real (29-09), y GAN2 cajita=viaje (29-09).
+- **Diff verificado:** 192 líneas agregadas, 0 eliminadas — inserción pura, ninguna entrada existente tocada.
+- **Hallazgo relevante:** `git log --since=` cortó el historial de forma prematura en TO (comportamiento conocido con historial no estrictamente ordenado); lo corregí con un rango explícito `--since/--until`. Lo documenté en el informe para futuras consultas.
+- Varios puntos quedaron marcados **NO VERIFICADO** en el log (deploys no confirmados, dos informes que viven solo en el repo de TO y no están copiados a MontuMS, verificaciones visuales pendientes).
+- **Informe completo:** `/Users/montu/MontuMS/docs/agentes/CCa31_log_29sep_01oct_20261005.md`.
+
+No se tocó ningún otro archivo, no se ejecutó nada de La Biblioteca, y no hubo commits ni cambios en TO.

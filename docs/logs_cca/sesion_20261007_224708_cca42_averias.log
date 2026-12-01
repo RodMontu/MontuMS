@@ -1,0 +1,11 @@
+Tarea CCa-42 completada en el worktree `optifierro_averias` (rama `fix-averias-antiguedad`), commit local `1169b0e`, sin push.
+
+**Resumen:**
+- El campo de fecha de inicio ya existía en `GET /api/averias` (`timestamp` para averías manuales) — no hizo falta tocar el backend ni el esquema.
+- En `GestorAverias.tsx` agregué la constante `AVERIA_MANUAL_ANTIGUA_DIAS = 7` (fácil de cambiar), un helper para mostrar "hace N días/horas", y una marca ámbar con tooltip en la tabla de Averías Activas, solo para averías `fuente='manual'`. Cubigest no se tocó.
+- `npx tsc --noEmit` corrió limpio (usando una junction temporal a `node_modules`, eliminada al terminar).
+- No había averías manuales abiertas en la copia de la BD de producción al momento de verificar, así que no pude ver el caso con datos reales, pero confirmé la lógica leyendo el código.
+- Informe completo en `docs/agentes/CCa42_averias_antiguedad_20261008.md` dentro del worktree, incluyendo la propuesta (no implementada) de un indicador similar en Programación.
+- `git status` queda limpio salvo lo commiteado.
+
+Pendiente: avisar a Miaude para regenerar el grafo de Graphify, y que Montu confirme el umbral de 7 días.

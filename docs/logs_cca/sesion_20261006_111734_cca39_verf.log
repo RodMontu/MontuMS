@@ -1,0 +1,11 @@
+Solo el archivo permitido está modificado. Antes de commitear, muestro el diff completo para confirmación.
+
+El cambio en `frontend/src/components/VersionWatcher.tsx` (rama `fix-version-frontend`, worktree `optifierro_f9b`) agrega una segunda señal de versión:
+
+- `fetchFrontendBundleSrc()`: hace `fetch('/', {cache:'no-store'})` y extrae por regex el `src` del primer `<script type="module">` del HTML, sin parsear el DOM.
+- `currentBundleSrc()`: lee el `src` del `<script type="module">` ya cargado en el documento actual.
+- En cada `checkVersion()` (poll de 60s, foco, visibilitychange — sin cambios ahí), ambas señales (backend vía `/api/version` y frontend vía el bundle) se chequean en paralelo con `Promise.all`; si **cualquiera** de las dos cambió respecto de su baseline, dispara el mismo `scheduleReloadWhenIdle()` que ya existía.
+- `tsc --noEmit` corrió limpio en el worktree.
+- Confirmé en `frontend/nginx.conf` que `location /` fuerza `Cache-Control: no-cache` siempre, así que el `fetch('/')` nunca se sirve cacheado por nginx (y el fetch además pide `no-store` del lado cliente).
+
+¿Confirmás el commit local (sin push) en esta rama?

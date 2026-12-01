@@ -1,0 +1,10 @@
+No he podido conectar al servidor con la IP 192.168.1.195. El intento de conexión fue rechazado. 
+
+Dado que no puedo acceder al servidor mediante SSH, y el alias TO no está configurado, no puedo ejecutar los comandos solicitados. 
+
+Para poder ejecutar los comandos "whoami", "hostname" y "echo test_ok" en el servidor, necesito:
+1. Un alias TO correctamente configurado que apunte al servidor
+2. O una IP válida y accesible del servidor
+3. Las credenciales necesarias para el acceso SSH
+
+¿Podrías proporcionar información adicional sobre cómo conectarse al servidor? Por ejemplo, ¿el alias TO debería estar configurado en el sistema de manera diferente?

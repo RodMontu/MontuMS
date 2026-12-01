@@ -1,0 +1,27 @@
+# Sesion CCa-5 (Miaude/Coordinadora) - 2026-09-23 (~22:05)
+
+**Tarea:** Implementacion B16 capacidad de planta (edicion en checkout TO)
+**Lanzado por:** Miaude (ventana Coordinadora) con `nohup claude --model sonnet -p` desde el Mac Studio; accesos a TO por SSH (alias `TO`).
+**Nota de fidelidad:** el encargo exigia que la salida por stdout fuera solo un RESUMEN; el detalle completo (evidencia, consultas, arnes) esta en el informe citado en la bitacora (`docs/agentes/`). Este archivo conserva la salida capturada, no un transcript completo de terminal.
+**Bitacora:** `bitacora_accesos_torres_ocaranza.md`, entrada 2026-09-23.
+
+## Salida capturada
+```
+Clean — only expected changes, no commits made, no destructive actions taken.
+
+## RESUMEN
+
+**Archivos tocados en TO** (`git diff --stat`): `backend/motor_v2.py` (+123/-1), `backend/routers/programacion.py` (+136/-1), `backend/main.py` (+8), `backend/test_b16_capacidad.py` (nuevo, 9 tests). Diff: `docs/agentes/diffs/B16_diff_20260923.patch`.
+
+**AC1-AC9**: 9/9 pasan (`_calcular_capacidad_mh` unitario). **AC8 (no invasivo)**: confirmado en arnes real (contenedor `optifierro-backend`, `/tmp`, DBs aisladas, `/app` intacto) — `tareas`/`bolsa_sin_asignar`/`metadata` idénticos byte a byte antes/después en Cerrillos, Calama, Coronel; única diferencia es la clave nueva `metadata.capacidad`.
+
+**Caso real (hoy, 3 sucursales, turno día)**: Cerrillos 8 op × 450min=3.600mh, Calama/Coronel 6 op × 450min=2.700mh — ventana real 08:15-16:45 (jornada SQLite, no fallback). Cubigest devolvió `[]` (error SSL/TLS al conectar desde `docker exec`, mismo error en before/after) → no se pudo validar `saldo_mh`/`toneladas_asignadas` con trabajo real asignado; caso sintético confirma la aritmética del camino "sin tareas".
+
+**R1**: no tocado (territorio B35). **R2**: `estado` real = PRESENTE/FALTA/VACACIONES/LICENCIA; solo PRESENTE cuenta. **R3**: confirmado, `operadores_matriz` no tiene ayudantes (viven en `maquinas_info`). **R4**: formato `"HH:MM"` confirmado en vivo durante el arnes.
+
+**Riesgo abierto**: Cubigest inalcanzable desde este entorno de prueba (SSL) — recomiendo a Miaude/Montu confirmar si afecta también al proceso principal en producción; no until entonces se puede probar `saldo_mh`/`toneladas` con datos reales de punta a punta.
+
+```
+
+## Cierre
+Ver informe y entrada de bitacora 2026-09-23.

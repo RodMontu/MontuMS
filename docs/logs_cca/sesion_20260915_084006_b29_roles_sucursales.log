@@ -1,0 +1,97 @@
+# B29 — Sucursales múltiples por Rol — REPORTE (Paso 1 completado, implementación DETENIDA)
+
+## Estado: DETENIDO antes de implementar — el esquema real no coincide con la premisa de la tarea
+
+## Entorno / conexión
+- `ssh TO` conecta correctamente. Nota: el hostname remoto es `PROMETHEUS-AI-CORE`
+  (Windows 11 Pro, MINGW64/Msys), no un nombre "servidor TO" reconocible — probablemente
+  la VM fue renombrada en algún momento. La ruta del repo, `.git`, CLAUDE.md, capturas de
+  Administracion, etc. coinciden con lo esperado (Optifierro-V2), así que asumo que es el
+  host correcto, pero lo dejo anotado por si Montu quiere confirmarlo.
+
+## Archivos sucios verificados (NO tocados)
+`git status --short` en TO muestra, además de `Administracion.tsx`:
+- `AGENTS.md`, `HARNESS.md` modificados
+- Untracked: `archivos no clasificados/`, `backend/build_kgshora_referencia.py`,
+  `backend/diagnostico_kgshora.py`, `backend/diagnostico_metodologia.py`,
+  `backend/kgshora_referencia.csvkgshora_referencia.csv`,
+  `backend/motor_v2.py.bak_pre_fix_reparto_final_20260915`, `logs_cca/`, `run_multi_sucursal.py`
+
+El diff de `Administracion.tsx` es exactamente el esperado (sesión B14):
+```
+-    const [ultimaExtraccion, setUltimaExtraccion] = useState<{ fecha: string; mes_turnos: string; ...
++    const [ultimaExtraccion, setUltimaExtraccion] = useState<{ fecha: string; semana_desde: string; ...
+-  ... turnos de ${ultimaExtraccion.mes_turnos}
++  ... turnos semana del ${ultimaExtraccion.semana_desde}
+```
+Está dentro de `GeovictoriaTab` (líneas ~1040-1141). No lo toqué. Ningún cambio mío
+(no llegué a escribir código) se mezcla con esto.
+
+## Paso 1 — Hallazgo: el modelo real NO es "sucursal por rol"
+
+Investigué dónde vive el modelo de permisos/roles:
+
+- **`backend/migrate_roles_permisos.py`**: crea/pobla la tabla `roles_permisos`
+  (`nombre_rol`, `permiso`, `descripcion`, `habilitado`). Es un set de **permisos
+  booleanos por rol** (ver_programacion, editar_maquinas, gestionar_usuarios, etc.),
+  incluyendo un permiso `ver_multisucursal` ("Ver y cambiar entre sucursales") —
+  pero es un booleano sí/no, **no una lista de sucursales**.
+- **`frontend/.../Administracion.tsx` → `RolesTab` (línea 1260)**: consume
+  `GET/PUT /api/admin/roles` y renderiza toggles de esos permisos por rol
+  (`SuperAdmin`, `Admin`, `JefePlanta`, `Visualizador` — un enum fijo de 4 roles,
+  no roles creados dinámicamente con datos propios más allá de sus permisos).
+  **No hay ningún campo de sucursal en este tab ni en esta tabla.**
+- La restricción de sucursal real está en el **USUARIO**, no en el rol:
+  `sucursal_asignada` (columna `int`, nullable — `null` = todas las sucursales),
+  visible en `UsuariosTab` (~línea 512-662 de `Administracion.tsx`) y en
+  `models.py` (`sucursal_id: Optional[int] = None`). Es un selector **single**,
+  un ID de sucursal o "todas" — este sí es el campo "binario/todo-o-nada" que la
+  tarea describe, pero está a nivel de usuario, no de rol.
+- No existe `backend/auth.py` ni `backend/admin.py` como archivos separados — es
+  un monolito `backend/main.py` (487 líneas) que no contiene la palabra "rol" en
+  absoluto (los endpoints `/api/admin/roles*` no aparecen ahí; no ubiqué el router
+  que los sirve dentro del tiempo de esta sesión — puede estar en otro módulo que
+  no grepeé con el patrón correcto, o main.py importa un router externo).
+
+## Por qué me detengo acá
+
+La tarea pide reemplazar "el esquema actual binario/todo-o-nada" **de sucursal por
+rol** por un multi-select. Ese campo no existe hoy en el rol — existe en el usuario
+(`sucursal_asignada`), y a nivel de rol lo único parecido es el permiso booleano
+`ver_multisucursal`. Hay dos lecturas posibles y son decisiones de producto, no de
+implementación:
+
+1. **Gustavo pidió esto pensando en el campo del usuario** (`sucursal_asignada`),
+   y "Roles" es una forma coloquial de referirse a la pantalla de Administración en
+   general — en ese caso el cambio sería convertir `sucursal_asignada` (por
+   usuario) de single a multi-select. Esto es *más* sensible porque
+   `sucursal_asignada` se usa activamente en el flujo de login/permisos reales
+   (filtra qué sucursal ve el usuario al entrar).
+2. **Se quiere un campo nuevo genuino "sucursales permitidas" a nivel de ROL**
+   (no de usuario), que no existe hoy — sería agregar una tabla puente
+   `rol_sucursal` desde cero, sin migrar nada existente (porque no hay nada que
+   migrar: hoy no hay sucursal por rol). En ese caso el pedido no es "reemplazar
+   un esquema binario" sino "crear un campo nuevo", y quedaría sin resolver cómo
+   interactúa con `sucursal_asignada` del usuario (¿el rol restringe, el usuario
+   restringe, se combinan?).
+
+Dado que esto toca permisos/login de un sistema en producción de un cliente, y que
+la premisa de la tarea (dónde vive el campo hoy) no coincide con lo que encontré en
+el código, prefiero no adivinar cuál de las dos lecturas es la correcta e implementar
+a ciegas. Pido que Montu o Gustavo confirmen:
+
+- ¿El multi-select de sucursales va en el **rol** (nuevo campo, tabla puente
+  `rol_sucursal`, sin datos que migrar) o en el **usuario** (convertir
+  `sucursal_asignada` de single a multi, con migración real de datos y con más
+  cuidado porque afecta el login ahora mismo)?
+- Si es en el rol: ¿cómo se combina con `sucursal_asignada` del usuario si ambos
+  existen? ¿el rol es un techo (máximo permitido) y el usuario elige dentro de eso,
+  o el rol reemplaza directamente el campo del usuario?
+
+No se tocó ningún archivo de backend ni frontend relacionado con B29. No hay
+migraciones ejecutadas. `Administracion.tsx` solo tiene el diff preexistente de B14
+(intacto). Graphify no se ejecutó porque no hubo cambio de código que registrar.
+
+## Siguiente paso sugerido
+En cuanto se confirme cuál de las dos lecturas es la correcta, retomo con Paso 2
+(implementación) y Paso 3 (verificación) tal como se especificó.

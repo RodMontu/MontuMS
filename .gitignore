@@ -7,3 +7,17 @@
 
 # Copias locales del NAS
 miau_nube_copia/
+
+# Respaldos locales y artefactos (2026-11-30)
+*.bak
+*.bak.*
+*.bak_*
+*.db-shm
+*.db-wal
+*-shm
+*-wal
+__pycache__/
+*.pyc
+datos_fase2/
+reportes-sigad-win/entrega/*.zip
+!reportes-sigad-win/requirements*.txt

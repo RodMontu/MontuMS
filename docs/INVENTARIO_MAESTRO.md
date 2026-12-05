@@ -678,7 +678,7 @@ volume)]
 - Antigravity CLI (agy): ~/.local/bin/agy
 
 ## 2.12 visual-voice
-**visual-voice** — transcripción de audio (archivo o micrófono) y mapa conceptual; la usan Montu y Pecas. *Actualizado 2026-12-03.*
+**visual-voice** — transcripción de audio (archivo o micrófono) y mapa conceptual; la usan Montu y Pecas. *Actualizado 2026-12-04.*
 - Compose: `/home/x/visual-voice` (serverX), git local. Imagen `visual-voice-visualvoice:latest` (base `nvidia/cuda:12.2.2`; versiones fijadas en `requirements.txt` + `constraints.txt`).
 - Puerto LAN: `192.168.1.111:8502` (contenedor :8000)
 - Acceso público: `https://visual-voice.montuschi.cl`, protegido por Cloudflare Access (política "Acceso Autorizado")
@@ -687,10 +687,9 @@ volume)]
 - **Retención:** transcripciones borradas a las 24 h (`TRANSCRIPTION_TTL_HOURS`, secure_delete); sesiones de audio, jobs y descargas en memoria también 24 h. VV no es repositorio: se descarga y se procesa fuera (Gemini).
 - **Progreso:** SSE `GET /progress/{job}` (ping 15 s) + respaldo `GET /job/{job}`; el frontend reanuda tras recargar (`localStorage` `vv_job_activo`).
 - **Dependencias en Mac Studio (192.168.1.102):**
-  - STT: `mlx-whisper large-v3` vía FastAPI :8765 (launchd `cl.montuschi.stt-mac`; requiere `ffmpeg` en el Mac) — operativo
-  - Mapa conceptual: llama-server :11504, alias `carlitos3-6` — operativo
-  - `/analyze` e `/idiograma`: llama-server Flash :11500 / Pro :11501 — **no responden (2026-12-03)**
-  - `/consolidate`: Ollama :11434 `gpt-oss:20b` — **Ollama dado de baja 2026-11-15**
+  - STT: `mlx-whisper large-v3` vía FastAPI :8765 (launchd `cl.montuschi.stt-mac`, código `~/stt-mac/main.py` v1.2.0, sin git; requiere `ffmpeg` en el Mac) — operativo. **Desde 2026-12-04 descarga Whisper (~3 GB) tras 15 min sin uso** (`STT_IDLE_UNLOAD_S`, default 900; 0 = residente); recarga en ~2 s. `/health` informa `modelo_cargado`. Copia dedicada para Vexa/BotMeet: `~/stt-vexa/main.py` v1.3.0-vexa en :8767 (`cl.montuschi.stt-vexa`), con el mismo mecanismo.
+  - Mapa conceptual: llama-server :11504, alias `carlitos4` (Carlitos4, Qwen4-35B-A3B; `MAPA_LLM_URL`/`MAPA_LLM_ALIAS`) — operativo
+  - `/analyze`, `/idiograma` y `/consolidate`: `resolve_llm_backend()` → Carlitos4 :11504 (`carlitos4`), respaldo Carlitos3.8 :11505; siempre con `enable_thinking:false` por petición. Configurable con `VV_LLM_URL`, `VV_LLM_ALIAS`, `VV_LLM_FALLBACK_URL`, `VV_LLM_FALLBACK_ALIAS`. Reparado el 2026-12-04 (antes Flash/Pro y Ollama, retirados) — operativo
 - Minutas: OpenRouter (Nemotron 3 Ultra free por defecto; fallback Nemotron 3 Super → DeepSeek V4 Flash)
 - **Notas:** `.env` tiene `OLLAMA_BASE_URL` obsoleto. Reglas para agentes: `~/visual-voice/CLAUDE.md`, sección "Reglas operativas vigentes".
 

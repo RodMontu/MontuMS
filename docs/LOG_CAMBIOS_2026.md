@@ -1,4 +1,31 @@
 ═══════════════════════════════════════════════
+## 2026-12-04 (22:20) — Visual-Voice a Carlitos4 y descarga de Whisper por inactividad (stt-mac, stt-vexa)
+═══════════════════════════════════════════════
+**Quién:** Miaude, por pedido de Montu (04-12 22:08 → 22:20).
+
+**Visual-Voice** (`~/visual-voice/main.py`, serverX; respaldo `main.py.bak_pre_carlitos4_*`):
+- Hallazgo: `/analyze` e `/idiograma` dependían de Flash (:11500) / Pro (:11501) y `/consolidate` de Ollama (:11434): todos retirados. Sin errores en logs de 10 días (sin uso reciente).
+- `resolve_llm_backend()` → primario Carlitos4 (:11504, `carlitos4`), respaldo Carlitos3.8 (:11505). `/consolidate` usa el mismo resolver. Payloads con `chat_template_kwargs: {enable_thinking: false}` (JSON rápido aunque el Model Manager cambie el default). Mapa conceptual: alias por defecto `carlitos4`, mensaje de error apunta a `cl.montuschi.llama-server-carlitos4`.
+- Deploy: `docker compose up -d --build`. Prueba real por LAN: `/analyze` 8 s, `/idiograma` 16 s, `/consolidate` 11 s, estructura esperada por el frontend.
+
+**stt-mac (:8765) y stt-vexa (:8767)** (`~/stt-mac/main.py` v1.2.0 y `~/stt-vexa/main.py` v1.3.0-vexa, sin git; respaldos `main.py.bak_pre_idle_*`):
+- RCA: mlx-whisper 0.4.3 guarda el modelo en `ModelHolder` (caché de clase) hasta que el proceso muere; `mx.clear_cache()` solo libera buffers. Cada servicio dejaba ~3 GB residentes tras la primera transcripción.
+- Hilo `stt-idle-unload`: tras `STT_IDLE_UNLOAD_S` (default 900 s) sin uso y sin transcripción en curso, suelta `ModelHolder` + `gc.collect()` + `mx.clear_cache()`. `/health` agrega `modelo_cargado` e `idle_unload_s`.
+- Medido (instancia de prueba, 40 s): 135 MB en reposo → 3.445 MB tras transcribir → 492 MB tras descargar; recarga + transcripción 2 s.
+
+**Changelog/GitHub (visual-voice):**
+```
+VV: /analyze, /idiograma y /consolidate a Carlitos4 (:11504) con respaldo Carlitos3.8
+
+- resolver Flash/Pro y Ollama reemplazado (modelos retirados 2026-11-15 / 2026-12-04)
+- enable_thinking:false por peticion; mapa conceptual con alias carlitos4
+```
+**Changelog/GitHub (MontuMS):**
+```
+docs: VV a Carlitos4 y descarga de Whisper por inactividad en stt-mac/stt-vexa
+```
+
+═══════════════════════════════════════════════
 ## 2026-12-04 (22:00) — Pi: proveedor y wrapper propios para Carlitos4
 ═══════════════════════════════════════════════
 **Quién:** Miaude, por pedido de Montu. Respaldos `*.bak_pre_carlitos4_20261204_215905` en `~/.pi/agent/`.

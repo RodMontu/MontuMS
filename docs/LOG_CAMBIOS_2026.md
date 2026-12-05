@@ -1,4 +1,18 @@
 ═══════════════════════════════════════════════
+## 2026-12-04 (22:00) — Pi: proveedor y wrapper propios para Carlitos4
+═══════════════════════════════════════════════
+**Quién:** Miaude, por pedido de Montu. Respaldos `*.bak_pre_carlitos4_20261204_215905` en `~/.pi/agent/`.
+- `~/.pi/agent/models.json`: nuevo proveedor `carlitos4` → `http://192.168.1.102:11504/v1`, modelo `carlitos4` (entrada texto + imagen, `supportsReasoningEffort: false`). El proveedor `carlitos36` queda como compatibilidad (renombrado en su descripción).
+- `~/.pi/agent/settings.json`: default de Pi → `carlitos4` / `carlitos4`.
+- `~/bin/Carlitos4`: deja de ser symlink; wrapper propio con `--provider carlitos4 --model carlitos4`. `~/bin/Carlitos3.6` sin cambios (alias).
+- Verificado: `pi --list-models` muestra carlitos4 con imagen; `Carlitos4` crea y ejecuta un .py y se identifica como carlitos4; `Carlitos3.6` responde.
+
+**Changelog/GitHub:**
+```
+docs: Pi con proveedor y wrapper propios para Carlitos4
+```
+
+═══════════════════════════════════════════════
 ## 2026-12-04 (21:45) — LLM locales: VL retirado, Carlitos3.8 a b12977, selector de thinking en Model Manager
 ═══════════════════════════════════════════════
 **Quién:** Miaude, por pedido de Montu (04-12 21:22 → 21:45). Continúa la entrada de las 21:20. Referencia viva: `docs/LLM_LOCALES_COMO_ACCEDER.md` §2, §4.1, §4.2 y §8.

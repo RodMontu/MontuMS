@@ -2,7 +2,7 @@
 
 **Audiencia:** Miaude (en cualquier chat futuro), CCa, Rabín, Carlitos, agy, los agentes de LibreChat y cualquier agente nuevo del ecosistema de Montu. También Montu, si necesita repasar el diseño.
 
-**Última actualización:** 2026-11-15 — Miaude es el bibliotecario responsable (decisión de Montu); `clasificar_directo.py` migrado de Ollama a llama-server (Carlitos3.6).
+**Última actualización:** 2026-12-04 — el LLM de `clasificar_directo.py` (:11504, `carlitos3-6`) ahora lo atiende Carlitos4 (Qwen4-35B-A3B). Antes: 2026-11-15, Miaude es el bibliotecario responsable; `clasificar_directo.py` migrado de Ollama a llama-server.
 
 ---
 
@@ -21,7 +21,7 @@ Ubicación técnica: `/home/x/MontuMS/biblioteca/` en serverX (192.168.1.111, us
 | Consulta | Agentes de **LibreChat** (p. ej. Aurora, Nacho), Rabín, Carlitos, agy | Solo lectura (`buscar_tema`, `obtener_ultima_version`, `buscar_credencial`). Montu los usa ocasionalmente para consultar. No escriben en el catálogo salvo instrucción explícita de Montu para ese caso; si lo hacen, Miaude lo revisa después. |
 | Supervisor | **Montu** | Recibe en pantalla lo documentado, solo para tomar conocimiento. No es un paso de aprobación. |
 
-**Historia:** Aurora fue la bibliotecaria hasta el 2026-08-25 (se colgaba sin salida en invocaciones reales). Hoy "Aurora" es solo el nombre de un agente de consulta en LibreChat (modelo Carlitos3.6), sin rol de escritura. El wrapper CLI `~/bin/aurora` y `harness/aurora/HARNESS.md` quedan retirados.
+**Historia:** Aurora fue la bibliotecaria hasta el 2026-08-25 (se colgaba sin salida en invocaciones reales). Hoy "Aurora" es solo el nombre de un agente de consulta en LibreChat (modelo carlitos3-6, atendido por Carlitos4 desde 2026-12-04), sin rol de escritura. El wrapper CLI `~/bin/aurora` y `harness/aurora/HARNESS.md` quedan retirados.
 
 ## 3. Principio arquitectónico central: escritura con criterio, lectura rápida
 
@@ -37,7 +37,7 @@ Ubicación técnica: `/home/x/MontuMS/biblioteca/` en serverX (192.168.1.111, us
 | `catalogo.db` | `biblioteca/catalogo.db` | SQLite con FTS5. Tablas: `documentos`, `documentos_fts`, `credenciales`, `relaciones`. WAL activado. |
 | `indexador.py` | `biblioteca/indexador.py` | Escaneo mecánico de `.md` en `MontuMS/` y `MontuMS/docs/` (recursivo), divide por headers `##`/`###`, upsert idempotente, limpia huérfanos. `--solo-archivo docs/<x>.md` para uno. Su resumen es mecánico (corta texto): para secciones con tablas hay que sobrescribirlo con `registrar_cambio`. |
 | `clasificador.py` | `biblioteca/clasificador.py` | Heurística de tags por palabras clave. |
-| `clasificar_directo.py` | `biblioteca/clasificar_directo.py` | Resumen + tags en volumen con un LLM local: `POST http://192.168.1.102:11504/v1/chat/completions`, `model=carlitos3-6` (llama-server), JSON estricto, timeout 120 s. Requiere Carlitos3.6 cargado. Nunca pasa por el bucle agéntico de Claude Code. |
+| `clasificar_directo.py` | `biblioteca/clasificar_directo.py` | Resumen + tags en volumen con un LLM local: `POST http://192.168.1.102:11504/v1/chat/completions`, `model=carlitos3-6` (llama-server; desde 2026-12-04 lo atiende Carlitos4), JSON estricto, timeout 120 s. Requiere el modelo de :11504 cargado. Nunca pasa por el bucle agéntico de Claude Code. |
 | `mcp_tools/` | `biblioteca/mcp_tools/` | `buscar_tema`, `obtener_ultima_version`, `registrar_cambio`, `buscar_credencial`. Importan `pysqlite3`, disponible en el contenedor `biblioteca-mcp`, no en el Python del host. **Nunca** abrir `catalogo.db` con el `sqlite3` estándar en el mismo proceso que `mcp_tools`: dos librerías SQLite en un proceso no comparten los bloqueos y pueden corromper la base (incidente 2026-11-15, sin daño: `integrity_check` ok). Usar solo `pysqlite3`. |
 | `biblioteca-mcp` | contenedor Docker, puerto 8813, path `/mcp`; `biblioteca.montuschi.cl` | Expone las 4 herramientas por MCP. Monta `MontuMS/biblioteca` en `/app/biblioteca` (rw). |
 

@@ -1,4 +1,151 @@
 ═══════════════════════════════════════════════
+## 2026-12-04 (21:45) — LLM locales: VL retirado, Carlitos3.8 a b12977, selector de thinking en Model Manager
+═══════════════════════════════════════════════
+**Quién:** Miaude, por pedido de Montu (04-12 21:22 → 21:45). Continúa la entrada de las 21:20. Referencia viva: `docs/LLM_LOCALES_COMO_ACCEDER.md` §2, §4.1, §4.2 y §8.
+
+**Pruebas antes de decidir (evidencia, `~/bench/qwen4_vs/`):**
+- Visión (`vision_test.py`: gráfico de barras + tabla + texto chico, 3 reps): Carlitos4 7/7 en lectura y falla solo el total calculado (siempre el mismo valor); qwen3-vl igual en lectura y da un total distinto en cada corrida. → **Carlitos4 cubre a VL.** Video: ningún modelo se usa con video en llama-server; no evaluado.
+- Código y tools (`bench_coderflash.py`, 3 reps): coder-flash 33/33 tests en 3/3 corridas (Carlitos4: 2/3) y ~84 t/s. → **coder-flash se mantiene** (manual, no ocupa RAM si no está cargado).
+- Carlitos3.8 en b12977 vs b10280 (batería completa, 3 tareas × 3): igual o mejor (código 2/3 vs 1/3), 18,0 vs 16,5 t/s.
+- Bug de gramática (`maxLength` anidado ≥ 2000): b12977 lo corrige (2000 y 5000 → 200); b10280 sigue con 400.
+
+**Cambios:**
+- **VL retirado:** borrados `qwen3-vl-30b-a3b-instruct-UD-Q4_K_XL.gguf` + `mmproj-qwen3-vl-30b-a3b-F16.gguf`; plist `*.disabled-20261204`; quitado del Model Manager. Sin consumidores (grep en Mac, Hermes y LibreChat).
+- `~/bin/modo-vl` y `~/models/router_{production,candidatos}.ini` (nombraban modelos borrados) → `~/backups/retirados_20261204/`.
+- **Carlitos3.8 → llama.cpp b12977** (solo cambia el binario en `ProgramArguments.0`). Homebrew b10280 queda solo para coder-flash.
+- **Plantilla Qwen4 parcheada** `~/models/qwen4/chat_template_montu.jinja` (`--chat-template-file` en Carlitos4; original en `chat_template_oficial.jinja`): en conflicto `enable_thinking` vs `reasoning_effort` manda la petición en vez de lanzar HTTP 500. Sin el parche, poner el servidor en low/high/xhigh rompía a Nod y Estudio de Video (envían `enable_thinking:false`). Verificado: 4 modos de servidor × 4 tipos de petición → 16/16 OK.
+- **Model Manager: selector de thinking** (columna "Thinking"; `POST /api/thinking {label, modo}`): Carlitos3.8 `off|on` (`--chat-template-kwargs`), Carlitos4 `off|low|high|xhigh` (`--reasoning off` | `--reasoning on --reasoning-effort X`). Escribe el plist (respaldo en `~/apps/model-manager/backups/`) y, si el modelo está cargado, bootout + bootstrap (~30 s; corta peticiones en curso). Coder-Flash sin selector.
+- LibreChat (`/srv/librechat/librechat.yaml`, respaldos `.bak_pre_*`): `modelDisplayLabel` de Mac-Carlitos36 → "Mac Studio (Carlitos4 - Qwen4-35B-A3B)" (el `name` se mantiene: los agentes Aurora y Nacho lo referencian en MongoDB); quitados los endpoints Mac-Flash, Mac-Pro y Mac-GPTOSS (ningún agente los usaba). Contenedor reiniciado, readiness OK.
+
+**Incidente durante la implementación (RCA):** en la primera prueba del selector, Carlitos4 (~1-2 min) y Carlitos3.8 (~3-4 min, ~21:33) quedaron abajo. Causa 1: `launchctl bootout` es asíncrono; el código esperaba que se liberara el puerto, pero launchd seguía desregistrando el job y `bootstrap` devolvió `5: Input/output error`. Causa 2: `bootstrap` puede devolver ese mismo error 5 **y aun así levantar el servicio** (log de launchd + inicio del PID a las 21:36:19), así que el reintento fallaba por "ya cargado". Corrección: esperar la desregistración y tomar como árbitro el estado real (`launchctl list`), no el código de retorno. Agravante: el script de prueba no se detenía al primer error (se rehízo con aborto inmediato). Después: 11/11 reinicios OK.
+
+**Verificación final:** Nod por :11514 (tools) y :11515 (maxLength 2000), `carlitos3-6` heredado, `enable_thinking:false`, JSON schema y llamada desde serverX → OK. Estado: Carlitos4 y Carlitos3.8 arriba, thinking OFF.
+
+**Pendiente (requiere a Montu):** los proxies 11514/11515 ya no son necesarios; para retirarlos hay que apuntar Nod (Settings → Models) a `192.168.1.102:11504` / `:11505` y luego desactivar los LaunchAgents. Se dejan corriendo (son transparentes).
+
+**Changelog/GitHub:**
+```
+docs: VL retirado, Carlitos3.8 a b12977, selector de thinking en Model Manager
+
+- vision: Carlitos4 cubre a qwen3-vl; coder-flash se mantiene (33/33 en codigo)
+- Carlitos3.8 en llama.cpp b12977 (+9% t/s, corrige bug de gramatica)
+- plantilla Qwen4 parcheada: la peticion manda sobre reasoning_effort (sin 500)
+- Model Manager /api/thinking + RCA bootout/bootstrap asincrono
+- LibreChat: endpoints muertos fuera, etiqueta Carlitos4
+```
+
+═══════════════════════════════════════════════
+## 2026-12-04 (21:20) — Carlitos4 (Qwen4-35B-A3B) reemplaza a Carlitos3.6 en :11504; limpieza de modelos locales
+═══════════════════════════════════════════════
+**Quién:** Miaude, por pedido de Montu (04-12 20:38 → 21:20). Referencia viva: `docs/LLM_LOCALES_COMO_ACCEDER.md` §2, §4.1 y §8.
+
+**Contexto:** Alibaba liberó Qwen4-35B-A3B el 04-12-2026 (Apache 2.0; MoE 35B + tabla n-gram 20B + MTP 2B ≈ 57B totales, ~3.8B activos; contexto 1M; visión). Necesita llama.cpp ≥ b12969 (`qwen4_moe`); Homebrew estaba en b10280.
+
+**Cambios en el Mac Studio:**
+- Borrados de `~/models` (decisión de Montu): `qwen3-coder-next-80b-a3b-Q4_K_M`, `qwen3-30b-a3b-instruct-Q4_K_M` (Flash), `nemotron-3-nano-omni-30b-a3b-Q4_K_XL`, `gpt-oss-20b-MXFP4` (Lite) y, tras validar Carlitos4, `qwen3.6-35b-a3b-Q4_K_M`. Disco: 28 → 110 GiB libres (con Qwen4 ya descargado).
+- LaunchAgents desactivados (bootout + plist renombrado `*.disabled-20261204`, reversible): `cl.montuschi.llama-server` (Flash), `-pro`, `-gptoss`, `-carlitos36`.
+- llama.cpp **b12977 (v1.1.1) aislado** en `~/apps/llama.cpp-b12977/llama-b12977/` (release oficial macOS arm64). Homebrew sigue en b10280 para Carlitos3.8: sin riesgo de regresión en producción.
+- Modelo en `~/models/qwen4/` (repo `ggml-org/Qwen4-35B-A3B-GGUF`): Q4_K_M (3 shards, 32,9 GB) + `mmproj` Q8_0 + `mtp` Q8_0.
+- Nuevo LaunchAgent `cl.montuschi.llama-server-carlitos4` → `192.168.1.102:11504`, `--alias carlitos4`, `-c 65536`, MTP (`-md mtp… --spec-type draft-mtp --spec-draft-n-max 3`), visión (`--mmproj`), `--jinja --reasoning off`. RunAtLoad+KeepAlive = true.
+- **Decisión de Montu: Carlitos4 toma el puerto 11504** (en vez de migrar consumidores). llama-server acepta el `model` heredado `carlitos3-6`, así que Hermes (Rabín/Nacho/Risko), LibreChat (Aurora, Nacho, Mac-Carlitos36), Dify, Jan, Estudio de Video, `clasificar_directo.py`, Nod (proxy :11514) y el wrapper Pi `Carlitos3.6` siguen funcionando sin cambios.
+- Model Manager (`server.py`): entrada carlitos36 → carlitos4 (11504, 33,4 GB); quitadas Flash, Pro y Lite. `~/bin/modo-desarrollo` apunta a carlitos4. Symlink `~/bin/Carlitos4 → Carlitos3.6`. Respaldos `*.bak_pre_carlitos4_20261204_211057`.
+
+**RCA thinking:** `--chat-template-kwargs {"reasoning_effort":"off"}` → HTTP 500 en todas las peticiones: llama-server inyecta `enable_thinking=true` por defecto y la plantilla Qwen4 lanza `Conflicting thinking settings`. Fix: `--reasoning off`. Thinking a pedido: `chat_template_kwargs {"enable_thinking": true}`. `reasoning_effort` suelto en la petición → 500 (no usar).
+
+**Benchmark propio** (`~/bench/qwen4_vs/`, 3 tareas × 3 reps, thinking OFF): tool-call estilo Nod 3/3 en los tres modelos; código (validar RUT, 33 tests) éxito 3.6 = 0/3, 3.8 = 1/3, Carlitos4 = 2/3; minuta 3.6 = 2/3, 3.8 = 3/3, Carlitos4 = 3/3. Generación mediana: 3.6 ≈ 60 t/s, 3.8 ≈ 16,5 t/s, Carlitos4 ≈ 65 t/s (con MTP). Tiempo de las 9 corridas: 60 s / 213 s / 48 s. Muestra chica (n = 3): señal, no estudio.
+
+**Verificación post-cambio:** `carlitos3-6` directo, `enable_thinking:false`, Nod vía proxy :11514 con tools, `response_format json_schema` (patrón `clasificar_directo`), llamada desde serverX y agente Pi (`Carlitos4` crea y ejecuta un .py) → todo OK.
+
+**Pendientes:** `~/bin/modo-vl` y `~/models/router_*.ini` siguen nombrando modelos borrados (Flash); el endpoint de LibreChat se llama aún `Mac-Carlitos36` (cosmético); evaluar si el proxy :11514 sigue siendo necesario con b12977; migrar Carlitos3.8 a b12977 solo tras prueba propia.
+
+**Changelog/GitHub:**
+```
+docs: Carlitos4 (Qwen4-35B-A3B) reemplaza a Carlitos3.6 en :11504
+
+- llama.cpp b12977 aislado en el Mac Studio; Homebrew b10280 intacto
+- borrados Flash, Pro, Lite, nemotron y qwen3.6 (GGUF); plists .disabled-20261204
+- thinking OFF con --reasoning off (RCA del 500 por reasoning_effort)
+- benchmark ~/bench/qwen4_vs; LLM_LOCALES §2/§4.1/§8, INVENTARIO, NOD_N8N
+```
+
+═══════════════════════════════════════════════
+## 2026-12-04 (08:20) — Sistema de Tickets Edificio Los Espinos: piloto v0.2.0 en producción de prueba
+═══════════════════════════════════════════════
+**Quién:** Miaude, por pedido de Montu (03-12 19:36 → 04-12 08:16). Documento maestro: `docs/TICKETS_EDIFICIO_LOS_ESPINOS.md`.
+
+- Plataforma propia (FastAPI + SQLite + Jinja) tras evaluar osTicket, Zammad, Frappe Helpdesk y Notion (Notion descartado por Montu el 03-12).
+- Despliegue: contenedor `tickets-edificio` en serverX, `~/apps/espinos-tickets`, `127.0.0.1:8520`; datos en `data/tickets.db`.
+- Cloudflare Tunnel: regla `tickets.montuschi.cl → http://localhost:8520` (#20) insertada antes del catch-all; respaldo `/etc/cloudflared/config.yml.bak-20261203-tickets`; `ingress validate` OK; cloudflared reiniciado; montuschi.cl y visual-voice verificados después del reinicio. CNAME creado por Montu (04-12).
+- v0.2.0: validación del residente contra el listado + código (`OTP_FIJO=1010` solo para el piloto), Mi panel (mis tickets + 90 días solo con cantidades), Mis tickets del staff, pantalla de conserjería con alerta sonora, bandeja de salida de correos (SMTP pendiente), tipo Gestión interna, estados En Comité / Cancelado / Anulado.
+- Listado de residentes cargado (120 activos). Fix del importador: "Nombre y apellido" se tomaba como apellido y la columna Rol ("Arrendatario") como nombre; se excluyen corredores.
+- Usuarios staff creados (Comité 3, Administración 2, Conserjería 1 genérica + 5 individuales) con claves provisorias de piloto.
+- `crear_usuario.py` acepta un correo opcional como 5.º argumento.
+- **Pendientes críticos:** cambio de clave + límite de intentos en el login staff; vaciar `OTP_FIJO` y configurar el Gmail del edificio; respaldo automático de la base; repo git.
+
+═══════════════════════════════════════════════
+## 2026-12-03 (11:10) — Visual-Voice: progreso resiliente, BD persistente en host y retención 24 h
+═══════════════════════════════════════════════
+**Quién:** Miaude, por pedido de Montu (03-12 09:16 → 11:02). Repo `~/visual-voice` (serverX), commits `3df52e9` → `8662b9c` → `cfb2551` → `89322e0`.
+
+**Disparador:** Pecas reportó VV "pegado sin avances" con un audio de 77,5 min (reportado como 776 min).
+**RCA:** el backend terminó bien (8 secciones Whisper OK en ~4 min, autoguardado en BD); la UI quedó congelada porque `es.onerror=()=>{es.close()}` cerraba el SSE en silencio y sin reintento, la cola `JOB_QUEUES` es de un solo consumo (no se puede volver a leer) y el ping SSE de 120 s superaba el idle de 100 s de Cloudflare. Mitigación inmediata: transcripción descargada desde la BD y enviada a Pecas por WhatsApp.
+
+**Parte A — Progreso resiliente (`8662b9c`)**
+- `main.py`: `JOB_STATE` + `TrackedQueue` (subclase de `asyncio.Queue` que actualiza una foto del progreso con cada mensaje; `run_job` intacto). Nuevo `GET /job/{id}` (`?full=1` incluye transcripciones; al terminar siempre las incluye). Ping SSE 15 s; headers `Cache-Control: no-cache, no-transform` y `X-Accel-Buffering: no`. Limpieza de `JOB_STATE` a 24 h.
+- `static/index.html`: si cae el SSE → "Conexión interrumpida — reconectando…" y polling a `/job/{id}` cada 5 s; `job_id` en `localStorage` (`vv_job_activo`) → al recargar se retoma el trabajo o se muestra el resultado; si el job ya no existe (reinicio) avisa y remite al Historial.
+- Pruebas: corte forzado del SSE tras el primer evento → el polling completa (vía LAN; Cloudflare Access impide probar con curl); reanudación tras recarga en navegador real, 0 errores JS.
+
+**Parte B — BD persistente + imagen reproducible (`cfb2551`)**
+- Hallazgo: `/app/visualvoice.db` vivía en la capa del contenedor (nunca montada): recrearlo borraba todo el historial. Además `pypdf` estaba instalado a mano en el contenedor (imagen de agosto, anterior a su ingreso en `requirements.txt`).
+- `docker-compose.yml`: volumen `./data:/app/data` + `DB_PATH=/app/data/visualvoice.db`.
+- `requirements.txt` fijado con `==` a lo que corría en producción; `constraints.txt` (pip freeze, 57 paquetes); `Dockerfile` instala con `-c constraints.txt`; `.dockerignore` (excluye `*.db`, `data/`, `*.bak*`, `.git`, `.env`).
+- Imagen reconstruida con versiones idénticas; corte de ~30 s; `integrity_check` ok; prueba `--force-recreate` → BD intacta.
+- Lección: Compose identifica sus contenedores por labels, no por nombre; renombrar el contenedor viejo no lo preserva como rollback (lo reemplazó). Para rollback, usar `docker commit` a una imagen.
+
+**Parte C — Retención 24 h (`89322e0`)**
+- Decisión de Montu: VV no es repositorio; Montu y Pecas descargan la transcripción y la procesan fuera (Gemini).
+- `main.py`: `_purge_old_transcriptions()` borra transcripciones + secciones (y huérfanas) con más de `TRANSCRIPTION_TTL_HOURS` (env, default 24), con `PRAGMA secure_delete=ON`; corre al arrancar (`init_db`) y cada hora (`cleanup_sessions`); log `[RETENCION]`.
+- Historial previo borrado (139 transcripciones / 509 secciones; secure_delete + VACUUM: 3,9 MB → 24 KB). Usuarios Montu/Pecas conservados. Copias eliminadas: respaldo en `~/backups/visual-voice/`, BD vieja del host, imagen `rollback-20261203`, descargas en el Mac.
+- Prueba: fila de 25 h borrada, fila de 1 h conservada.
+
+**Hallazgos abiertos (no tocados):**
+- `/consolidate` llama a Ollama `192.168.1.102:11434` (dado de baja 2026-11-15) y `/analyze` + `/idiograma` a llama-server Flash/Pro `:11500/:11501` (no responden): esas funciones están caídas. Operativos: STT `:8765`, Mapa Conceptual `:11504` (carlitos3-6) y minutas por OpenRouter.
+- Frontend usa `user_id:1` fijo (todo queda a nombre de Montu); con la retención 24 h se descarta separar usuarios.
+- `nvidia-smi` en serverX no se comunica con el driver de la P104-100 (VV no afectado: STT en el Mac).
+
+**Changelog/GitHub:**
+```
+visual-voice (serverX ~/visual-voice, git local):
+3df52e9 VV: baseline - Mapa Conceptual migrado de Ollama a llama-server :11504
+8662b9c VV: progreso resiliente - JOB_STATE + GET /job/{id}, ping SSE 15s, fallback polling, reanudación
+cfb2551 VV: BD persistente en host (./data), imagen con versiones fijadas, .dockerignore
+89322e0 VV: retención 24 h de transcripciones (secure_delete); historial previo borrado
+```
+
+═══════════════════════════════════════════════
+2026-12-03 (01:10) — Asistente: Centro de Gestión en Notion + WAHA + workflows n8n (captura, portería, recordatorios, plan del día)
+═══════════════════════════════════════════════
+**Quién:** Miaude, por pedido de Montu (01-12 22:34 y 03-12 00:27). Referencia: `docs/NOD_N8N.md` §7–11.
+
+**Notion:** página privada "Centro de Gestión" con bases Tareas, Acuerdos, Ideas, Fuentes y Contactos del asistente (lista de permitidos). Integración `n8n-serverX` creada por Montu; credencial n8n "Notion account".
+**Sync documentos:** `~/bin/sync_asistente.sh` + LaunchAgent `cl.montuschi.sync-asistente` (15 min) → `serverX:~/asistente/docs` (solo texto, 53 MB). Manual OK; por launchd falla por TCC (`Operation not permitted`) hasta dar Acceso total al disco a `/usr/bin/rsync`.
+**WAHA:** `~/apps/waha` en serverX, `devlikeapro/waha` 2026.11.1, motor GOWS, red `n8n_default`, `127.0.0.1:3010`. Secretos generados en servidor; credenciales n8n `mtWahaApiKey0001` y `mtWahaHook000001`. Sesión sin vincular (pendiente QR de Montu).
+**Workflows (publicados):** capturar, portería WhatsApp, recordatorios (5 min), plan del día (consulta) y plan del día (envío 07:30). Fuentes en `MontuMS/asistente-n8n/`.
+**RCA durante la construcción:** plan del día devolvía "Error in workflow" → `ExpressionError: invalid syntax`: los `}}` de objetos JS dentro de `={{ … }}` cierran la expresión. Fix en `build.py` (`fix_expr`).
+**Pruebas:** captura idea/tarea OK; plan del día OK; portería: 403 sin token, spam detenido sin LLM, ruta dueño completa (falla solo el envío por sesión no vinculada). Datos de prueba neutralizados (contacto PRUEBA inactivo, tarea de prueba Descartada).
+**Aviso:** n8n advierte Postgres 16 fuera del rango soportado → planificar migración a 17.
+
+**Bloque Changelog/GitHub:**
+```
+feat(asistente): Centro de Gestión Notion + WAHA + workflows n8n
+- Notion: Tareas, Acuerdos, Ideas, Fuentes, Contactos del asistente
+- sync ~/Documents/Asistente -> serverX (rsync + LaunchAgent; falta FDA para rsync)
+- WAHA 2026.11.1 GOWS en serverX (red n8n_default, 127.0.0.1:3010)
+- n8n: capturar, porteria WhatsApp, recordatorios, plan del dia (consulta + envio 07:30)
+- fix: '}}' dentro de expresiones n8n (fix_expr en build.py)
+```
+
+═══════════════════════════════════════════════
 2026-11-30 (20:55) — n8n en serverX + Nod (agente personal) en Mac Studio + llama-schema-proxy
 ═══════════════════════════════════════════════
 **Quién:** Miaude, por pedido de Montu (30-nov 02:25, 20:25, 20:47 y 20:57). Referencia completa: `docs/NOD_N8N.md`.

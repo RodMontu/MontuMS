@@ -63,17 +63,15 @@ completo que motivo este cambio.
 
 | Alias | Modelo | Puerto | LaunchAgent | Persistencia | Rol |
 |---|---|---|---|---|---|
-| Flash | qwen3-30b-a3b-instruct-Q4_K_M (MoE, ~3B activos) | 11500 | cl.montuschi.llama-server.plist | RunAtLoad=false, KeepAlive=false; manual vía Model Manager (desde 2026-11-15) | Conversacional/RAG, driver principal |
-| Pro | qwen3-coder-next-80b-a3b-Q4_K_M (MoE, ~3B activos, 80B total) | 11501 | cl.montuschi.llama-server-pro.plist | RunAtLoad=false, manual (kickstart) | Coding para tareas dificiles |
-| Lite | gpt-oss-20b-MXFP4 (MoE, ~3.6B activos) | 11502 | cl.montuschi.llama-server-gptoss.plist | RunAtLoad=false, KeepAlive=false; manual vía Model Manager (desde 2026-11-15); requiere --jinja | Conversacional alternativo/rapido |
 | coder-flash | Qwen3-Coder-30B-A3B-Instruct-Q4_K_M (MoE, ~3B activos) | 11503 | cl.montuschi.llama-server-coderflash.plist | RunAtLoad=false, KeepAlive=false; manual vía Model Manager (desde 2026-11-15) | Coding driver diario (validado 2026-08-28) |
-| Carlitos3.6 | qwen3.6-35b-a3b-Q4_K_M (alias llama-server `carlitos3-6`, ctx 65536) | 11504 | cl.montuschi.llama-server-carlitos36.plist | RunAtLoad=true, KeepAlive=true — arranca al iniciar el Mac | Conversacional general; usado por LibreChat (Mac-Carlitos36) y Dify |
-| Carlitos3.8 | qwen3.8-27b-Q4_K_M (alias `carlitos3-8`, ctx 65536) | 11505 | cl.montuschi.llama-server-carlitos38.plist | RunAtLoad=true, KeepAlive=true — arranca al iniciar el Mac; thinking OFF por defecto (`--chat-template-kwargs {"enable_thinking":false}`, activación: LLM_LOCALES_COMO_ACCEDER.md §4.1) | Conversacional general; usado por LibreChat (Mac-Carlitos38) y Dify |
-| VL | qwen3-vl-30b-a3b-instruct-UD-Q4_K_XL + mmproj (alias `qwen3-vl-30b-a3b`, ctx 32768, --jinja) | 11506 (antes 11504; movido 2026-10-09) | cl.montuschi.llama-server-vl.plist | RunAtLoad=false; manual vía Model Manager | Visión (imágenes) |
+| Carlitos4 | Qwen4-35B-A3B-Q4_K_M + mmproj + MTP (`~/models/qwen4/`; alias `carlitos4`, acepta `carlitos3-6`; ctx 65536); llama.cpp b12977 aislado | 11504 | cl.montuschi.llama-server-carlitos4.plist | RunAtLoad=true, KeepAlive=true — arranca al iniciar el Mac; thinking OFF (`--reasoning off`, activación: LLM_LOCALES_COMO_ACCEDER.md §4.1.D) | Conversacional general, código, tools, visión; atiende a todos los consumidores de carlitos3-6 (LibreChat Mac-Carlitos36, Dify, Hermes, Estudio de Video, Biblioteca, Nod :11514). Reemplaza a Carlitos3.6 desde 2026-12-04 |
+| Carlitos3.8 | qwen3.8-27b-Q4_K_M (alias `carlitos3-8`, ctx 65536; llama.cpp b12977 desde 2026-12-04) | 11505 | cl.montuschi.llama-server-carlitos38.plist | RunAtLoad=true, KeepAlive=true — arranca al iniciar el Mac; thinking OFF por defecto (`--chat-template-kwargs {"enable_thinking":false}`, activación: LLM_LOCALES_COMO_ACCEDER.md §4.1) | Conversacional general; usado por LibreChat (Mac-Carlitos38) y Dify |
 
-**Model Manager (app propia, 2026-10-09):** `http://192.168.1.102:8091`, código en `/Users/montu/apps/model-manager/server.py`, LaunchAgent `cl.montuschi.model-manager`. Habilita/deshabilita los modelos anteriores con `launchctl bootstrap/kickstart/bootout`. Desde 2026-11-15 "cargado" = proceso con PID vivo (antes: `launchctl list` rc=0, que daba falso positivo tras reinicio). Su lista `MODELS` define puerto y `grupo_puerto` (exclusión mutua entre modelos que comparten puerto; hoy ninguno comparte). Si se cambia el puerto de un modelo hay que actualizar: plist, `server.py`, `/srv/librechat/librechat.yaml` y el endpoint en Dify. Puertos 11500–11506 ocupados; siguiente libre: 11507.
+**Model Manager (app propia, 2026-10-09):** `http://192.168.1.102:8091`, código en `/Users/montu/apps/model-manager/server.py`, LaunchAgent `cl.montuschi.model-manager`. Habilita/deshabilita los modelos anteriores con `launchctl bootstrap/kickstart/bootout`. Desde 2026-11-15 "cargado" = proceso con PID vivo (antes: `launchctl list` rc=0, que daba falso positivo tras reinicio). Su lista `MODELS` define puerto y `grupo_puerto` (exclusión mutua entre modelos que comparten puerto; hoy ninguno comparte). Si se cambia el puerto de un modelo hay que actualizar: plist, `server.py`, `/srv/librechat/librechat.yaml` y el endpoint en Dify. Puertos en uso: 11503 (coder-flash, Homebrew b10280), 11504 (Carlitos4), 11505 (Carlitos3.8). 11500–11502 y 11506 quedaron libres el 2026-12-04 (Flash, Pro, Lite y VL retirados: GGUF borrados, plists `*.disabled-20261204`). **Selector de thinking** (2026-12-04): columna "Thinking" y `POST /api/thinking` — Carlitos3.8 off/on, Carlitos4 off/low/high/xhigh; reinicia el modelo si está cargado (detalle y RCA en LLM_LOCALES_COMO_ACCEDER.md §4.1). Siguiente libre por convención: 11507.
 
-**llama-schema-proxy (2026-11-30):** proxy propio para Nod en `127.0.0.1:11514` (→ Carlitos3.6 :11504) y `127.0.0.1:11515` (→ Carlitos3.8 :11505), LaunchAgents `cl.montuschi.llama-schema-proxy-36/38`, código `/Users/montu/apps/llama-schema-proxy/proxy.py`. Quita `maxLength` > 1000 de los esquemas de tools porque llama.cpp b10280 rechaza `char{1,2000}` anidado ("failed to parse grammar"). Los puertos 11514/11515 son loopback y no pertenecen a la serie de modelos. Detalle: `docs/NOD_N8N.md` §5.
+**llama-schema-proxy (2026-11-30):** proxy propio para Nod en `127.0.0.1:11514` (→ :11504, Carlitos4 desde 2026-12-04) y `127.0.0.1:11515` (→ Carlitos3.8 :11505), LaunchAgents `cl.montuschi.llama-schema-proxy-36/38`, código `/Users/montu/apps/llama-schema-proxy/proxy.py`. Quita `maxLength` > 1000 de los esquemas de tools porque llama.cpp b10280 rechaza `char{1,2000}` anidado ("failed to parse grammar"). **Desde 2026-12-04 ya no es necesario** (ambos modelos en b12977, verificado); sigue corriendo porque Nod apunta a él, retiro pendiente con Montu. Los puertos 11514/11515 son loopback y no pertenecen a la serie de modelos. Detalle: `docs/NOD_N8N.md` §5.
+
+**Sync documentos (2026-12-03):** LaunchAgent `cl.montuschi.sync-asistente` (cada 15 min, `~/bin/sync_asistente.sh`) copia `~/Documents/Asistente` (solo texto) a `serverX:~/asistente/docs`. Ver `docs/NOD_N8N.md` §8.
 
 **Nod (agente personal de n8n, 2026-11-30):** app de escritorio en el Mac Studio (`/Applications/Nod.app`, datos `~/.nod-desktop/`), modelos vía el proxy anterior. Ver `docs/NOD_N8N.md`.
 
@@ -330,7 +328,7 @@ Internet → Cloudflare → serveri3 → (servicios locales en i3) + (derivació
 | ------------- | ----------------------- | --------------- | --------------------------------------------------------------------- |
 | ollama        | ollama/ollama:latest    | 11434           | GPU: runtime nvidia. Compose en /srv/ollama/.                         |
 | pegas_v2      | pegas-v2:latest         | 8000            | Compose: /home/x/dev/pegas_v2/.                                       |
-| visual-voice  | visual-voice:latest     | 8502            | Compose: /home/x/visual-voice/.                                       |
+| visual-voice  | visual-voice-visualvoice:latest | 8502    | Compose: /home/x/visual-voice/. BD persistente en ./data          |
 | portainer     | portainer-ce            | 9000 / 9443     | UI: 192.168.1.111:9000                                                |
 
 > **Nota (act. 2026-04):** Reinstalación completa del sistema. Se han eliminado permanentemente: open-webui, n8n, sim-studio x3, superagenda x3, openclaw, geovictoria_api. El stack SuperAgente se encuentra temporalmente fuera de servicio.
@@ -425,6 +423,7 @@ Persistencia desacoplada de contenedores.
 | Visual-Voice  | visual-voice  | `0.0.0.0:8502→8000`   |
 | Portainer     | portainer     | `0.0.0.0:9000→9000`   |
 | n8n           | n8n (+ n8n-postgres interno) | `192.168.1.111:5678→5678` (LAN only, act. 2026-11-30) |
+| WAHA (WhatsApp línea 2) | waha (red n8n_default) | `127.0.0.1:3010→3000` (solo localhost, act. 2026-12-03) |
 
 > Nota: Los servicios de OptiFierro V1 (App, DB, Adminer) en puertos `8000`, `8501`, `5433` y `8085` están deprecados.
 
@@ -679,18 +678,30 @@ volume)]
 - Antigravity CLI (agy): ~/.local/bin/agy
 
 ## 2.12 visual-voice
-**visual-voice**
-- Compose: `/home/x/visual-voice` (serverX)
-- Puerto LAN: `192.168.1.111:8502`
-- Acceso público: `https://visual-voice.montuschi.cl`
-- Protegido por: Cloudflare Access (política "Acceso Autorizado")
-- **Runtime:** CPU-only en serverX (sin runtime nvidia — GPU P104-100 reservada para VFIO passthrough a VM Windows)
-- **Pipeline IA (100% Mac Studio 192.168.1.102):**
-  - STT: `mlx-whisper large-v3-mlx` vía FastAPI :8765 (launchd `cl.montuschi.stt-mac`)
-  - Dependencia: `ffmpeg` v8.1.2_1 instalado en Mac Studio (req. interno de stt-mac para preprocesar audio)
-  - LLM Pass 2 (actas): `gpt-oss:20b` vía Ollama :11434 (Metal M2 Max)
-  - Minutes model default: OpenRouter Nemotron Ultra (free), con fallback automático a Nemotron Super → DeepSeek V4 Flash
-- **Nota:** `.env` tiene `OLLAMA_BASE_URL=http://192.168.1.111:11434` (obsoleto, ignorado). `main.py` hardcodea `192.168.1.102:11434`.
+**visual-voice** — transcripción de audio (archivo o micrófono) y mapa conceptual; la usan Montu y Pecas. *Actualizado 2026-12-03.*
+- Compose: `/home/x/visual-voice` (serverX), git local. Imagen `visual-voice-visualvoice:latest` (base `nvidia/cuda:12.2.2`; versiones fijadas en `requirements.txt` + `constraints.txt`).
+- Puerto LAN: `192.168.1.111:8502` (contenedor :8000)
+- Acceso público: `https://visual-voice.montuschi.cl`, protegido por Cloudflare Access (política "Acceso Autorizado")
+- **Runtime:** CPU-only en serverX (sin runtime nvidia)
+- **BD (SQLite):** `~/visual-voice/data/visualvoice.db` en el host → `/app/data` (`DB_PATH`). Persistente: `docker compose up --build` / `down` son seguros.
+- **Retención:** transcripciones borradas a las 24 h (`TRANSCRIPTION_TTL_HOURS`, secure_delete); sesiones de audio, jobs y descargas en memoria también 24 h. VV no es repositorio: se descarga y se procesa fuera (Gemini).
+- **Progreso:** SSE `GET /progress/{job}` (ping 15 s) + respaldo `GET /job/{job}`; el frontend reanuda tras recargar (`localStorage` `vv_job_activo`).
+- **Dependencias en Mac Studio (192.168.1.102):**
+  - STT: `mlx-whisper large-v3` vía FastAPI :8765 (launchd `cl.montuschi.stt-mac`; requiere `ffmpeg` en el Mac) — operativo
+  - Mapa conceptual: llama-server :11504, alias `carlitos3-6` — operativo
+  - `/analyze` e `/idiograma`: llama-server Flash :11500 / Pro :11501 — **no responden (2026-12-03)**
+  - `/consolidate`: Ollama :11434 `gpt-oss:20b` — **Ollama dado de baja 2026-11-15**
+- Minutas: OpenRouter (Nemotron 3 Ultra free por defecto; fallback Nemotron 3 Super → DeepSeek V4 Flash)
+- **Notas:** `.env` tiene `OLLAMA_BASE_URL` obsoleto. Reglas para agentes: `~/visual-voice/CLAUDE.md`, sección "Reglas operativas vigentes".
+
+## 2.15 tickets-edificio
+**Sistema de Tickets Edificio Los Espinos** — reclamos, hallazgos, preguntas, reservas, ideas y gestión interna del Comité. *Actualizado 2026-12-04.* Detalle: `docs/TICKETS_EDIFICIO_LOS_ESPINOS.md`.
+- Compose: `/home/x/apps/espinos-tickets` (serverX), sin git aún. Imagen `python:3.12-slim` + FastAPI/Jinja2.
+- Puerto: `127.0.0.1:8520` (contenedor :8000), solo loopback.
+- Acceso público: `https://tickets.montuschi.cl` **sin** Cloudflare Access (validación propia: listado de residentes + código; staff con usuario y clave).
+- **BD (SQLite WAL):** `~/apps/espinos-tickets/data/tickets.db` (volumen del host). Sin respaldo automático aún.
+- **Config:** `.env` (`SECRET_KEY`, `OTP_FIJO`, `SMTP_*`). Piloto con `OTP_FIJO=1010`; SMTP vacío → correos en la tabla `correos`.
+- **Operación:** `docker compose up -d --build`; usuarios con `docker exec -it tickets-edificio python crear_usuario.py …`.
 
 ---
 
@@ -759,6 +770,7 @@ volume)]
 - `ia.montuschi.cl` → `http://192.168.1.111:3000` (temporalmente offline)
 - `pegas.montuschi.cl` → `http://192.168.1.111:8000`
 - `visual-voice.montuschi.cl` → `http://192.168.1.111:8502`
+- `tickets.montuschi.cl` → `http://localhost:8520` (Sistema de Tickets Los Espinos, sin Access) *(cloudflared de serverX)*
 - `tablero.montuschi.cl` → `http://localhost:8080` *(servicio local en serveri3)*
 - `optifierro.montuschi.cl` → `http://192.168.1.111:8503` (OptiFierro V2 - Nativo)
 - `ssh.montuschi.cl` → `ssh://192.168.1.111:22`
@@ -1128,7 +1140,7 @@ Servidor MCP dedicado para el catálogo documental de MontuMS.
 | **Risko** | @Risko_OP_bot | hermes-risko (Docker) | /home/i3/.risko/ | @Risko_OP_bot | — | Asistente ejecutivo OP Risk |
 | **Espinita** | @Espinita1010_bot | hermes-espinita (Docker) | /home/i3/espinita/data/ | @Espinita1010_bot | ✅ (número prepago edificio) | Conserje virtual Edificio Los Espinos |
 | **Carlitos** | TBD | serverX (pendiente) | TBD | TBD | — | Coordinador Metodología Sinérgica |
-| **Aurora** | Aurora (LibreChat) | serverX (LibreChat) | agente LibreChat, modelo carlitos3-6 | — | — | Consulta de La Biblioteca (solo lectura). Retirada como documentadora; el bibliotecario es Miaude (2026-11-15) |
+| **Aurora** | Aurora (LibreChat) | serverX (LibreChat) | agente LibreChat, modelo carlitos3-6 (→ Carlitos4 desde 2026-12-04) | — | — | Consulta de La Biblioteca (solo lectura). Retirada como documentadora; el bibliotecario es Miaude (2026-11-15) |
 
 > **Nota arquitectónica:** Containers Docker sin `user:` override para compatibilidad con hermes-agent init script (chown targeted a UID 10000). Edición de config vía docker exec o scripts Python sobre bind mount.
 
@@ -1430,7 +1442,7 @@ El modelo decide qué hacer. El Harness decide qué puede ver, qué herramientas
 | Espinita | serveri3 (192.168.1.211) | Hermes Agent (Docker) | Gemini 2.5 Flash | Conserje IA Edificio Los Espinos | ✅ online |
 | Risko | serveri3 (192.168.1.211) | Hermes Agent (Docker) | Gemini 2.5 Flash | Asistente OP Risk, prevención de riesgos | ✅ online |
 | Carlitos | serverX (192.168.1.111) | ollama_local (Hermes Hub) | qwen2.5-coder:7b | Coordinador MS, orquestación técnica serverX | ✅ online |
-| Aurora | serverX (LibreChat) | Agente LibreChat | carlitos3-6 (llama-server :11504) | Consulta de La Biblioteca (solo lectura); documentación técnica a cargo de Miaude desde 2026-11-15 | operativo (solo consulta) |
+| Aurora | serverX (LibreChat) | Agente LibreChat | carlitos3-6 → Carlitos4 (llama-server :11504) | Consulta de La Biblioteca (solo lectura); documentación técnica a cargo de Miaude desde 2026-11-15 | operativo (solo consulta) |
 
 ---
 

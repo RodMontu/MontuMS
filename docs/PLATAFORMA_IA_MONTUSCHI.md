@@ -22,7 +22,7 @@ Plataforma web de chat y flujos agénticos para uso personal de Montu y, a futur
 ## Modelos locales conectados a Dify
 
 - Plugin `langgenius/openai_api_compatible` 0.0.68 instalado el 2026-10-09 (el plugin `langgenius/ollama` 1.0.2 sigue instalado pero sin uso).
-- `carlitos3-6` (qwen3.6:35b-a3b) en `http://192.168.1.102:11504/v1` y `carlitos3-8` (qwen3.8:27b) en `http://192.168.1.102:11505/v1`. Contexto 65536, tool-calling activado, sin visión. Default LLM del workspace: `carlitos3-6`.
+- `carlitos3-6` (qwen3.6:35b-a3b) en `http://192.168.1.102:11504/v1` y `carlitos3-8` (qwen3.8:27b) en `http://192.168.1.102:11505/v1`. Contexto 65536, tool-calling activado, sin visión. Default LLM del workspace: `carlitos3-6` (desde 2026-12-04 el puerto 11504 lo atiende Carlitos4, Qwen4-35B-A3B).
 - **Apps creadas:** "Chat Qwen3.6 35B-A3B" y "Chat Qwen3.8 27B" (chatbots simples, un modelo cada una). La URL de uso se obtiene en Dify, app, Run App.
 - **Operación:** Dify no arranca modelos. Montu los habilita en Model Manager; si un modelo está descargado, su chat falla hasta que se cargue.
 - **Si cambia el puerto de un modelo** hay que actualizar el endpoint en Dify (Ajustes, Proveedores de modelos) y `/srv/librechat/librechat.yaml`.

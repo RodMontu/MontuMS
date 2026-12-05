@@ -8,7 +8,7 @@
 |---|---|---|---|
 | **n8n** | Motor de workflows y automatización (webhooks, cron, integraciones) | serverX, Docker (`~/apps/n8n`) | `http://192.168.1.111:5678` (solo LAN) |
 | **Nod** | Agente personal open source del equipo de n8n (github.com/n8n-io/nod): chat, memoria, tareas programadas, navegador y workspace propios, apps (Gmail, Calendar, Slack, Notion, web) | Mac Studio, app de escritorio nativa (sin Docker) | `/Applications/Nod.app`; datos en `~/.nod-desktop/` |
-| **llama-schema-proxy** | Proxy propio que corrige los esquemas de herramientas que Nod manda a llama-server | Mac Studio, LaunchAgents | `127.0.0.1:11514` (→ Carlitos3.6) y `127.0.0.1:11515` (→ Carlitos3.8) |
+| **llama-schema-proxy** | Proxy propio que corrige los esquemas de herramientas que Nod manda a llama-server | Mac Studio, LaunchAgents | `127.0.0.1:11514` (→ Carlitos4 :11504, antes Carlitos3.6) y `127.0.0.1:11515` (→ Carlitos3.8) |
 
 **Analogía:** n8n es la base rítmica (bajo y batería): siempre encendida en el servidor, recibiendo webhooks. Nod es el solista que Montu toca a diario en el Mac Studio, cerca de la RAM y de los modelos locales. Nod puede llamar a webhooks de n8n para lo que deba correr 24/7.
 
@@ -58,7 +58,7 @@ curl -s -o /dev/null -w "%{http_code}\n" http://192.168.1.111:5678/healthz   # 2
 | Conexión en Nod | Modelo | Destino real |
 |---|---|---|
 | `http://127.0.0.1:11515/v1` | `carlitos3-8` (primario; thinking OFF en servidor) | llama-server `192.168.1.102:11505` |
-| `http://127.0.0.1:11514/v1` | `carlitos3-6` (secundario; thinking ON) | llama-server `192.168.1.102:11504` |
+| `http://127.0.0.1:11514/v1` | `carlitos3-6` → atendido por Carlitos4 desde 2026-12-04 (secundario; thinking OFF) | llama-server `192.168.1.102:11504` |
 
 - **Por qué 3.8 primario:** el modelo decide cuándo Nod pide confirmación antes de actuar; 3.8 (27B denso) sin thinking no gasta contexto en razonar cada paso de herramientas. 3.6 tiene thinking ON y Nod no manda `chat_template_kwargs` para apagarlo. Criterio de diseño, no benchmark.
 - **Requisitos de Nod sobre el modelo:** tool calling obligatorio y contexto ≥ 64.000 tokens. Ambos Carlitos cumplen: 65.536 por slot (verificado con `/props`). Si Nod olvida herramientas en conversaciones largas, sospechar del contexto.
@@ -89,6 +89,7 @@ curl -s -o /dev/null -w "%{http_code}\n" http://192.168.1.111:5678/healthz   # 2
 | `cl.montuschi.llama-schema-proxy-38` | `127.0.0.1:11515` | `http://192.168.1.102:11505` | `/tmp/llama-schema-proxy-38.err` |
 
 - **Prueba de aceptación:** directo a :11504 → 400; vía proxy :11514 → 200; streaming OK.
+- **2026-12-04: ya no es necesario.** Carlitos4 (:11504) y Carlitos3.8 (:11505) corren en llama.cpp b12977, que acepta `maxLength` 2000/5000 anidado (verificado directo y vía proxy). Retiro: en Nod → Settings → Models apuntar a `http://192.168.1.102:11504/v1` y `:11505/v1`, probar una tool con texto largo y luego `launchctl bootout` + renombrar a `.disabled` los LaunchAgents `cl.montuschi.llama-schema-proxy-36/38`. Mientras tanto siguen transparentes.
 
 **Operación:**
 ```bash
@@ -105,5 +106,62 @@ launchctl kickstart -k gui/$(id -u)/cl.montuschi.llama-schema-proxy-38   # reini
 
 - **n8n vía Cloudflare Tunnel + Access** (subdominio propio) para webhooks externos y para que Nod/servicios lo llamen fuera de la LAN. Requiere editar `/etc/cloudflared/config.yml`; hacerlo con Montu presente (un error ahí deja sin acceso externo a todos los servicios).
 - **Respaldo** de `~/apps/n8n/.env` y de `~/.nod-desktop/` dentro de la rutina de backups.
-- **Integración Nod ↔ n8n:** definir qué tareas van a Nod (interactivas, asistente) y cuáles a n8n (24/7, webhooks).
+- **Integración Nod ↔ n8n:** conectada (2026-12-01) vía MCP de instancia de n8n; ver §7–11.
 - **Revisar periódicamente** si llama.cpp corrigió el límite de gramática (criterio de retiro del proxy).
+
+## 7. Centro de Gestión (Notion) — lista maestra única (2026-12-03)
+
+Página privada **"Centro de Gestión"** en Notion (la cuenta no tiene espacios de equipo), conectada a la integración `n8n-serverX`. Regla: **Notion es la única verdad**; Nod y n8n leen y escriben ahí.
+
+| Base | ID de base | Uso |
+|---|---|---|
+| Tareas | `42a55240b56081aeb65af51fedcc3873` | Lista maestra. Estado: Por revisar → Pendiente → En curso → Hecha/Descartada. Área (OP Risk, Los Espinos, Consultor, Clases, Salud, Personal), Fecha límite, **Recordar** (fecha-hora del aviso), Recordatorio enviado, Origen, Fuente, Clave dedup |
+| Acuerdos | `42a55240b56081d787a1cc73f6c3bda2` | Acuerdos de reuniones con su minuta de origen |
+| Ideas | `42a55240b56081a6bfc8deb39c503d00` | Captura rápida; no son tareas hasta que Montu las convierta |
+| Fuentes | `42a55240b5608111b6a6d4446211f49f` | Minutas/documentos procesados (hash para no reprocesar) |
+| Contactos del asistente | `42b55240b56081279f49f5ba639f681e` | **Lista de permitidos** de la línea 2: Nombre, Teléfono (`569XXXXXXXX`), Rol (Dueño/Contacto), Grupos (Los Espinos, OP Risk, Pecas), Activo |
+
+Reglas: lo que Montu dicta entra como **Pendiente**; lo que un LLM extrae de una minuta entra como **Por revisar**. Si la clasificación falla, la captura se guarda igual como Idea en Personal (nunca se pierde una captura).
+
+**Acceso por grupo (decisión de Montu, 2026-12-03):** Salud es solo para Montu (ningún contacto la ve). Pecas accede a todo excepto Salud. Los Espinos y OP Risk ven solo su área + disponibilidad de agenda (libre/ocupado).
+
+## 8. Documentos → serverX
+
+- Fuente: `~/Documents/Asistente/` del Mac Studio (Clases, Consultor, Los Espinos, OP Risk, Salud).
+- Destino: `serverX:/home/x/asistente/docs/` (copia de solo lectura; ~53 MB de 1,9 GB).
+- Script: `~/bin/sync_asistente.sh` (rsync `--delete`, solo `.md .txt .pdf .docx`; excluye audio, video, planillas, imágenes y temporales `~$`).
+- LaunchAgent: `cl.montuschi.sync-asistente` (cada 15 min). Logs: `/tmp/sync-asistente.log|.err`.
+- **Pendiente:** macOS (TCC) bloquea a launchd leer `~/Documents` → error `Operation not permitted`. Montu debe dar **Acceso total al disco** a `/usr/bin/rsync` (Ajustes → Privacidad y seguridad → Acceso total al disco → +, ⌘⇧G `/usr/bin/rsync`). Mientras tanto la sincronización solo corre a mano.
+
+## 9. WhatsApp línea 2 — WAHA en serverX
+
+- Stack: `/home/x/apps/waha/` (`compose.yml`, `.env` chmod 600, `sessions/`, `media/`). Imagen `devlikeapro/waha:latest` (2026.11.1; desde 2026.6.1 todas las funciones Plus son gratis), motor **GOWS** (sin navegador, ~440 MB RAM).
+- Red: `n8n_default` (n8n lo alcanza como `http://waha:3000`). Dashboard/API solo en `127.0.0.1:3010` del serverX → acceso con túnel: `ssh -L 3010:127.0.0.1:3010 x@192.168.1.111` y abrir `http://localhost:3010` (usuario `montu`, clave en `.env`).
+- Sesión `default`, autoarranque. Webhook global → `http://n8n:5678/webhook/whatsapp-entrada` con header `X-Asistente-Token` (sin token: 403). Solo descarga medios de tipo audio.
+- Secretos generados en el servidor por `setup_secretos.sh`; credenciales n8n: **WAHA API key** (`mtWahaApiKey0001`) y **Webhook WAHA → n8n** (`mtWahaHook000001`).
+- **Pendiente (Montu):** vincular la línea 2 (app WhatsApp Business del iPhone con la eSIM → Dispositivos vinculados → escanear el QR del dashboard, sesión `default`).
+
+## 10. Workflows n8n del asistente
+
+Fuentes versionables en `MontuMS/asistente-n8n/` (`build.py` genera los JSON desde los `.js`; importar con `n8n import:workflow` y `n8n publish:workflow --id=…`). Todos con `availableInMCP: true`.
+
+| ID | Nombre | Disparador | Qué hace |
+|---|---|---|---|
+| `mtCapturar000001` | capturar (idea/tarea → Notion) | POST `/webhook/capturar` `{texto, canal, [tipo], [area]}` | Carlitos3.8 (`:11505`, JSON schema) clasifica tipo/área/título/fecha/aviso/prioridad → crea en Tareas o Ideas → responde "✓ … guardada" |
+| `mtPorteriaWA0001` | portería WhatsApp (línea 2) | webhook de WAHA | Descarta grupos/estados/propios; resuelve `@lid`; busca el número en Contactos (activo). **No listado → silencio, sin LLM.** Dueño: audio → stt-mac (`192.168.1.102:8765`, whisper-large-v3) → capturar → respuesta. Contacto: acuse "Recibido 👍" + reenvío a Montu (F5 pendiente) |
+| `mtRecordatori001` | recordatorios | cada 5 min | Tareas con Recordar ≤ ahora, no enviadas y no cerradas → WhatsApp al Dueño → marca "Recordatorio enviado" (si el envío falla, reintenta) |
+| `mtPlanDelDia0001` | plan del día (consulta) | GET `/webhook/plan-del-dia` | Atrasadas, hoy, próximos 3 días, altas sin fecha, por revisar e ideas nuevas. Lo usa Nod vía MCP |
+| `mtPlanEnvio00001` | plan del día (envío) | 07:30 diario | Pide el plan y lo envía por WhatsApp al Dueño |
+
+**Lección técnica:** en expresiones n8n, un `}}` dentro de `={{ … }}` corta la expresión ("invalid syntax"). `build.py` separa las llaves (`} }`) automáticamente (`fix_expr`).
+
+**Diagnóstico:** `python3 ~/apps/waha/ver_ejecucion.py <id>` (en serverX) muestra los nodos ejecutados y el error de una ejecución. Pruebas simuladas: `bash ~/apps/waha/test_porteria.sh`.
+
+**Pruebas 2026-12-03:** captura de idea y tarea con fecha/aviso → OK en Notion; plan del día → OK; portería: sin token 403, número no listado se detiene en "Decidir", dueño recorre todo el flujo y solo falla al enviar porque la sesión aún no está vinculada (esperado).
+
+## 11. Canales
+
+- **Captura** (ideas/tareas, texto o audio): WhatsApp línea 2 desde el número del Dueño → n8n (sin pasar por Nod).
+- **Conversar con Nod fuera del Mac:** Telegram (bot propio; solo la cuenta vinculada puede hablarle). Nod transcribe audios con voz local y responde en texto salvo que se pida voz.
+- Nod **no** se vincula a la línea 2 (vería mensajes de terceros).
+- **Pendientes:** agenda de Google Calendar en el plan del día (requiere credenciales Google en n8n → HTTPS público vía Cloudflare), F4 extractor de minutas, F5 respuestas por grupo, F6 reglamento/ley de copropiedad. Postgres 16 de n8n quedó fuera del rango soportado (aviso de n8n): migrar a 17.
